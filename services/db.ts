@@ -3,7 +3,18 @@ import {
     collection, getDocs, addDoc, setDoc, doc, deleteDoc,
     query, where, orderBy, onSnapshot, Timestamp, writeBatch
 } from 'firebase/firestore';
-import { User, Exam, CandidateResult, CandidateProfile, Invitation, Question, QuestionType, AuditLog, Organization } from '../types';
+import { 
+    User, Exam, CandidateResult, CandidateProfile, Invitation, 
+    Question, QuestionType, AuditLog, Organization, OrganizationStatus, OrganizationPlan,
+    Review, InterviewSession, InterviewAccess, SelectedStudent, TaskSubmission, InternshipSubmission 
+} from '../types';
+import { FULL_QUESTION_BANK } from '../data/mockQuestions';
+import { 
+    HEAL_BHARAT_ORG_ID, 
+    HEAL_BHARAT_ORGANIZATION, 
+    ensureHealBharatOrganization, 
+    belongsToTenant 
+} from './migrationService';
 
 // Collection Names
 const COLS = {
@@ -22,25 +33,18 @@ const COLS = {
     TASK_SUBMISSIONS: 'task_submissions',
     INTERNSHIP_SUBMISSIONS: 'internship_submissions'
 };
-import { Review, InterviewSession, InterviewAccess, SelectedStudent, TaskSubmission, InternshipSubmission } from '../types';
-
-// ... (existing code)
-
-// --- INTERVIEWS ---
-
-
-
-// Seed Data (Only used if DB is empty to prevent broken UI)
-// Seed Data (Only used if DB is empty to prevent broken UI)
-import { FULL_QUESTION_BANK } from '../data/mockQuestions';
 
 const SEED_QUESTIONS: Question[] = [
-    // Include some simple defaults just in case
-    { id: 'seed-1', text: 'Sample Question', type: QuestionType.MCQ, options: ['A', 'B', 'C'], correctOptionIndex: 0, points: 5 },
-    ...FULL_QUESTION_BANK
+    { id: 'seed-1', text: 'Sample Question', type: QuestionType.MCQ, options: ['A', 'B', 'C'], correctOptionIndex: 0, points: 5, organizationId: HEAL_BHARAT_ORG_ID },
+    ...FULL_QUESTION_BANK.map(q => ({ ...q, organizationId: HEAL_BHARAT_ORG_ID }))
 ];
 
 class DatabaseService {
+    constructor() {
+        // Run migration check in background
+        ensureHealBharatOrganization().catch(() => {});
+    }
+
     // --- HELPER GENERIC METHODS ---
     private async getAll<T>(colName: string): Promise<T[]> {
         try {
@@ -68,10 +72,12 @@ class DatabaseService {
     }
 
     // --- INTERVIEWS ---
-    subscribeToInterviewSessions(callback: (data: InterviewSession[]) => void) {
+    subscribeToInterviewSessions(callback: (data: InterviewSession[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.INTERVIEWS), orderBy('date', 'desc'));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as InterviewSession));
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as InterviewSession))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
             callback(list);
         }, (err) => {
             console.error("Error subscribing to interviews:", err);
@@ -125,8 +131,6 @@ class DatabaseService {
 
     // --- SELECTED STUDENTS ---
     async addSelectedStudent(student: SelectedStudent) {
-        // Upsert by ID usually, but here ID might be derived or random. 
-        // We prefer keeping one record per student. Let's assume ID is passed in student object.
         return this.add(COLS.SELECTED_STUDENTS, student, student.id);
     }
 
@@ -148,10 +152,12 @@ class DatabaseService {
         return null;
     }
 
-    subscribeToSelectedStudents(callback: (data: SelectedStudent[]) => void) {
+    subscribeToSelectedStudents(callback: (data: SelectedStudent[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.SELECTED_STUDENTS));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as SelectedStudent));
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as SelectedStudent))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
             callback(list);
         }, (err) => {
             console.error("Error subscribing to selected students:", err);
@@ -168,10 +174,12 @@ class DatabaseService {
     }
 
     // --- REALTIME LISTENERS ---
-    subscribeToCandidates(callback: (data: CandidateProfile[]) => void) {
+    subscribeToCandidates(callback: (data: CandidateProfile[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.CANDIDATES));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as CandidateProfile));
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateProfile))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
             callback(list);
         }, (err) => {
             console.error("Error subscribing to candidates:", err);
@@ -179,10 +187,12 @@ class DatabaseService {
         });
     }
 
-    subscribeToResults(callback: (data: CandidateResult[]) => void) {
+    subscribeToResults(callback: (data: CandidateResult[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.RESULTS));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as CandidateResult));
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateResult))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
             callback(list);
         }, (err) => {
             console.error("Error subscribing to results:", err);
@@ -190,10 +200,12 @@ class DatabaseService {
         });
     }
 
-    subscribeToReviews(callback: (data: Review[]) => void) {
+    subscribeToReviews(callback: (data: Review[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.REVIEWS), orderBy('createdAt', 'desc'));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as Review));
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as Review))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
             callback(list);
         }, (err) => {
             console.error("Error subscribing to reviews:", err);
@@ -205,36 +217,67 @@ class DatabaseService {
         return this.add(COLS.REVIEWS, review);
     }
 
-    subscribeToQuestions(callback: (data: Question[]) => void) {
+    subscribeToQuestions(callback: (data: Question[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.QUESTIONS));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as Question));
-            callback(list);
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as Question))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin) || !item.organizationId);
+            callback(list.length > 0 ? list : SEED_QUESTIONS);
         }, (err) => {
             console.error("Error subscribing to questions:", err);
-            callback([]);
+            callback(SEED_QUESTIONS);
         });
     }
 
     // --- USERS ---
-    async getUsers() { return this.getAll<User>(COLS.USERS); }
+    async getUsers(orgId?: string, isSuperAdmin: boolean = false) { 
+        const users = await this.getAll<User>(COLS.USERS);
+        if (!orgId && isSuperAdmin) return users;
+        if (orgId) return users.filter(u => u.organizationId === orgId);
+        return users;
+    }
+
     async addUser(user: User) { return this.add(COLS.USERS, user, user.id); }
 
+    async getUserById(id: string) {
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.USERS, id)));
+            if (snap.exists()) return { id: snap.id, ...snap.data() } as User;
+        } catch (e) {
+            console.error("Error get user", e);
+        }
+        return null;
+    }
+
     // --- EXAMS ---
-    async getExams() { return this.getAll<Exam>(COLS.EXAMS); }
+    async getExams(orgId?: string, isSuperAdmin: boolean = false) { 
+        const all = await this.getAll<Exam>(COLS.EXAMS); 
+        return all.filter(e => belongsToTenant(e, orgId, isSuperAdmin));
+    }
+
     async saveExam(exam: Exam) { return this.add(COLS.EXAMS, exam, exam.id); }
+
     async getExamById(id: string) {
-        const list = await this.getExams();
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.EXAMS, id)));
+            if (snap.exists()) return { id: snap.id, ...snap.data() } as Exam;
+        } catch (e) {
+            console.error("Error get exam", e);
+        }
+        const list = await this.getAll<Exam>(COLS.EXAMS);
         return list.find(e => e.id === id);
     }
 
     // --- QUESTIONS ---
-    async getQuestions() {
+    async getQuestions(orgId?: string, isSuperAdmin: boolean = false) {
         const qs = await this.getAll<Question>(COLS.QUESTIONS);
         if (qs.length === 0) return SEED_QUESTIONS;
-        return qs;
+        return qs.filter(q => belongsToTenant(q, orgId, isSuperAdmin) || !q.organizationId);
     }
+
     async addQuestion(q: Question) { return this.add(COLS.QUESTIONS, q, q.id); }
+
     async deleteQuestion(id: string) {
         try {
             await deleteDoc(doc(db, COLS.QUESTIONS, id));
@@ -244,9 +287,12 @@ class DatabaseService {
     }
 
     // --- CANDIDATES ---
-    async getCandidates() { return this.getAll<CandidateProfile>(COLS.CANDIDATES); }
+    async getCandidates(orgId?: string, isSuperAdmin: boolean = false) { 
+        const list = await this.getAll<CandidateProfile>(COLS.CANDIDATES); 
+        return list.filter(c => belongsToTenant(c, orgId, isSuperAdmin));
+    }
+
     async addCandidate(c: CandidateProfile) {
-        // Use the provided ID if it exists, otherwise let Firestore generate one
         return this.add(COLS.CANDIDATES, c, c.id);
     }
 
@@ -258,22 +304,24 @@ class DatabaseService {
         }
     }
 
-    async clearAllCandidates() {
+    async clearAllCandidates(orgId?: string) {
         try {
             const snap = await getDocs(collection(db, COLS.CANDIDATES));
             if (snap.empty) return;
 
-            // Firestore batches allow 500 ops
             let batch = writeBatch(db);
             let count = 0;
 
-            for (const doc of snap.docs) {
-                batch.delete(doc.ref);
-                count++;
-                if (count >= 400) {
-                    await batch.commit();
-                    batch = writeBatch(db);
-                    count = 0;
+            for (const d of snap.docs) {
+                const data = d.data();
+                if (!orgId || data.organizationId === orgId || (!data.organizationId && orgId === HEAL_BHARAT_ORG_ID)) {
+                    batch.delete(d.ref);
+                    count++;
+                    if (count >= 400) {
+                        await batch.commit();
+                        batch = writeBatch(db);
+                        count = 0;
+                    }
                 }
             }
             if (count > 0) {
@@ -286,10 +334,14 @@ class DatabaseService {
     }
 
     // --- INVITATIONS ---
-    async getInvitations() { return this.getAll<Invitation>(COLS.INVITATIONS); }
+    async getInvitations(orgId?: string, isSuperAdmin: boolean = false) { 
+        const list = await this.getAll<Invitation>(COLS.INVITATIONS); 
+        return list.filter(inv => belongsToTenant(inv, orgId, isSuperAdmin));
+    }
+
     async addInvitation(inv: Invitation) { return this.add(COLS.INVITATIONS, inv); }
+
     async getInvitation(token: string) {
-        // Query by token field
         const q = query(collection(db, COLS.INVITATIONS), where('token', '==', token));
         const snap = await getDocs(q);
         if (snap.empty) return undefined;
@@ -297,8 +349,13 @@ class DatabaseService {
     }
 
     // --- RESULTS ---
-    async getResults() { return this.getAll<CandidateResult>(COLS.RESULTS); }
+    async getResults(orgId?: string, isSuperAdmin: boolean = false) { 
+        const list = await this.getAll<CandidateResult>(COLS.RESULTS); 
+        return list.filter(res => belongsToTenant(res, orgId, isSuperAdmin));
+    }
+
     async saveResult(res: CandidateResult) { return this.add(COLS.RESULTS, res); }
+
     async deleteResult(id: string) {
         try {
             await deleteDoc(doc(db, COLS.RESULTS, id));
@@ -308,20 +365,26 @@ class DatabaseService {
     }
 
     // --- LOGS ---
-    async getLogs() { return this.getAll<AuditLog>(COLS.LOGS); }
+    async getLogs(orgId?: string, isSuperAdmin: boolean = false) { 
+        const list = await this.getAll<AuditLog>(COLS.LOGS); 
+        return list.filter(log => belongsToTenant(log, orgId, isSuperAdmin));
+    }
+
     async addLog(log: any) {
         const newLog = {
             ...log,
-            timestamp: new Date().toLocaleString(), // Store pretty string or ISO
-            createdAt: Timestamp.now() // For sorting 
+            timestamp: new Date().toLocaleString(),
+            createdAt: Timestamp.now()
         };
         return this.add(COLS.LOGS, newLog);
     }
 
-    subscribeToLogs(callback: (data: AuditLog[]) => void) {
+    subscribeToLogs(callback: (data: AuditLog[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.LOGS), orderBy('createdAt', 'desc'));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as AuditLog));
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as AuditLog))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
             callback(list);
         }, (err) => {
             console.error("Error subscribing to logs:", err);
@@ -330,11 +393,86 @@ class DatabaseService {
     }
 
     // --- ORGANIZATIONS ---
-    async getOrganizations() { return this.getAll<Organization>(COLS.ORGS); }
-    async addOrganization(org: Organization) { return this.add(COLS.ORGS, org); }
-    async getOrganizationById(id: string) {
+    async getOrganizations(): Promise<Organization[]> { 
+        const orgs = await this.getAll<Organization>(COLS.ORGS); 
+        // Ensure Heal Bharat Services is always represented
+        if (!orgs.some(o => o.id === HEAL_BHARAT_ORG_ID)) {
+            orgs.unshift(HEAL_BHARAT_ORGANIZATION);
+        }
+        return orgs;
+    }
+
+    async addOrganization(org: Organization) { 
+        return this.add(COLS.ORGS, org, org.id); 
+    }
+
+    async getOrganizationById(id: string): Promise<Organization | null> {
+        if (id === HEAL_BHARAT_ORG_ID) {
+            try {
+                const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.ORGS, id)));
+                if (snap.exists()) return { id: snap.id, ...snap.data() } as Organization;
+            } catch (e) {}
+            return HEAL_BHARAT_ORGANIZATION;
+        }
+
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.ORGS, id)));
+            if (snap.exists()) return { id: snap.id, ...snap.data() } as Organization;
+        } catch (e) {
+            console.error("Error get org by id", e);
+        }
         const list = await this.getOrganizations();
-        return list.find(o => o.id === id);
+        return list.find(o => o.id === id) || null;
+    }
+
+    async updateOrganization(id: string, updates: Partial<Organization>) {
+        try {
+            await setDoc(doc(db, COLS.ORGS, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error update organization", e);
+            throw e;
+        }
+    }
+
+    async updateOrganizationStatus(
+        id: string, 
+        status: OrganizationStatus, 
+        metadata?: { rejectionReason?: string; infoNotes?: string; plan?: OrganizationPlan }
+    ) {
+        // Prevent accidental suspension of internal Heal Bharat Services
+        if (id === HEAL_BHARAT_ORG_ID && (status === 'SUSPENDED' || status === 'REJECTED')) {
+            throw new Error('Heal Bharat Services internal organization cannot be suspended or rejected.');
+        }
+
+        const updates: Partial<Organization> = {
+            status,
+            ...(status === 'APPROVED' ? { approvedAt: new Date().toISOString() } : {}),
+            ...(metadata?.rejectionReason ? { rejectionReason: metadata.rejectionReason } : {}),
+            ...(metadata?.infoNotes ? { infoRequestNotes: metadata.infoNotes } : {}),
+            ...(metadata?.plan ? { plan: metadata.plan } : {})
+        };
+
+        await this.updateOrganization(id, updates);
+        await this.addLog({
+            actor: 'Platform Super Admin',
+            action: `Organization Status Changed to ${status}`,
+            details: `Organization ID: ${id}. ${metadata?.rejectionReason || metadata?.infoNotes || ''}`,
+            severity: status === 'REJECTED' || status === 'SUSPENDED' ? 'Warning' : 'Info'
+        });
+    }
+
+    subscribeToOrganizations(callback: (data: Organization[]) => void) {
+        const q = query(collection(db, COLS.ORGS), orderBy('createdAt', 'desc'));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as Organization));
+            if (!list.some(o => o.id === HEAL_BHARAT_ORG_ID)) {
+                list.unshift(HEAL_BHARAT_ORGANIZATION);
+            }
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to orgs:", err);
+            callback([HEAL_BHARAT_ORGANIZATION]);
+        });
     }
 
     // --- TASK SUBMISSIONS ---
@@ -342,10 +480,12 @@ class DatabaseService {
         return this.add(COLS.TASK_SUBMISSIONS, submission);
     }
 
-    subscribeToTaskSubmissions(callback: (data: TaskSubmission[]) => void) {
+    subscribeToTaskSubmissions(callback: (data: TaskSubmission[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.TASK_SUBMISSIONS), orderBy('submittedAt', 'desc'));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as TaskSubmission));
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as TaskSubmission))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
             callback(list);
         }, (err) => {
             console.error("Error subscribing to tasks:", err);
@@ -366,10 +506,12 @@ class DatabaseService {
         return this.add(COLS.INTERNSHIP_SUBMISSIONS, submission);
     }
 
-    subscribeToInternshipSubmissions(callback: (data: InternshipSubmission[]) => void) {
+    subscribeToInternshipSubmissions(callback: (data: InternshipSubmission[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.INTERNSHIP_SUBMISSIONS), orderBy('submittedAt', 'desc'));
         return onSnapshot(q, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as InternshipSubmission));
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as InternshipSubmission))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
             callback(list);
         }, (err) => {
             console.error("Error subscribing to internship submissions:", err);

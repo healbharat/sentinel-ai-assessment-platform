@@ -1,441 +1,1046 @@
-import React, { useRef } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   ShieldCheck, 
   Cpu, 
-  Globe, 
-  Lock, 
-  Zap, 
-  BarChart3, 
+  Code2, 
   CheckCircle2, 
-  ArrowRight,
-  ChevronRight,
-  Users,
-  Search,
-  FileCheck,
-  Calendar,
-  MessageSquare,
-  Star,
-  Layers,
+  ArrowRight, 
+  Users, 
+  FileText, 
+  BarChart3, 
+  Building2, 
+  GraduationCap, 
+  BookOpen, 
+  Layers, 
+  Lock, 
+  Sparkles, 
+  Clock, 
+  Send, 
+  Check, 
+  ExternalLink, 
+  ChevronRight, 
+  Star, 
+  Laptop, 
+  Eye, 
+  Briefcase, 
+  ShieldAlert,
+  Zap,
+  CheckCircle,
   Award,
-  BookOpen,
-  PieChart,
-  HardDrive
+  AlertCircle
 } from 'lucide-react';
-import { motion, useScroll, useTransform, useSpring } from 'framer-motion';
-
-// --- Components ---
-
-const SatelliteEarth: React.FC = () => {
-    return (
-        <div className="relative w-80 h-80 md:w-[500px] md:h-[500px] flex items-center justify-center">
-            {/* Atmosphere Glow */}
-            <div className="absolute inset-0 rounded-full bg-blue-500/20 blur-[60px] animate-pulse"></div>
-            <div className="absolute inset-0 rounded-full bg-indigo-600/10 blur-[100px]"></div>
-
-            {/* Orbital Rings */}
-            {[
-                { rotateX: 60, rotateY: 30, duration: 20 },
-                { rotateX: 60, rotateY: -30, duration: 25 },
-                { rotateX: 0, rotateY: 90, duration: 22 },
-                { rotateX: 80, rotateY: 10, duration: 18 }
-            ].map((ring, i) => (
-                <motion.div
-                    key={i}
-                    animate={{ rotateZ: 360 }}
-                    transition={{ duration: ring.duration, repeat: Infinity, ease: "linear" }}
-                    className="absolute w-full h-full rounded-full border border-blue-400/20 pointer-events-none"
-                    style={{
-                        transform: `rotateX(${ring.rotateX}deg) rotateY(${ring.rotateY}deg)`,
-                    }}
-                >
-                    {/* Satellite Dot */}
-                    <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 bg-blue-400 rounded-full shadow-[0_0_10px_#60a5fa] animate-pulse"></div>
-                </motion.div>
-            ))}
-
-            {/* The Earth Sphere */}
-            <motion.div 
-                animate={{ rotateY: 360 }}
-                transition={{ duration: 60, repeat: Infinity, ease: "linear" }}
-                className="relative w-2/3 h-2/3 rounded-full overflow-hidden shadow-[0_0_50px_rgba(59,130,246,0.4)] border border-blue-500/30"
-                style={{ transformStyle: "preserve-3d" }}
-            >
-                {/* realistic earth texture background */}
-                <div 
-                    className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=2072&auto=format&fit=crop')] bg-cover bg-center animate-[scroll_120s_linear_infinite]"
-                    style={{ backgroundSize: '200% 100%' }}
-                ></div>
-                {/* Night overlay for city lights feel */}
-                <div className="absolute inset-0 bg-blue-900/20 mix-blend-overlay"></div>
-                <div className="absolute inset-0 bg-gradient-to-tr from-black/80 via-transparent to-transparent"></div>
-                {/* Inner Glow */}
-                <div className="absolute inset-0 rounded-full shadow-[inset_0_0_40px_rgba(59,130,246,0.6)]"></div>
-            </motion.div>
-
-            {/* Data Points / Pulsing markers */}
-            {[0, 90, 180, 270].map((deg) => (
-                <div 
-                    key={deg}
-                    className="absolute w-4 h-4"
-                    style={{
-                        transform: `rotate(${deg}deg) translateY(-140px) md:translateY(-180px)`
-                    }}
-                >
-                    <div className="w-2 h-2 bg-yellow-400 rounded-full animate-ping"></div>
-                </div>
-            ))}
-        </div>
-    );
-};
-
-const TiltCard: React.FC<{ children: React.ReactNode, className?: string }> = ({ children, className }) => {
-    const x = useSpring(0, { stiffness: 100, damping: 30 });
-    const y = useSpring(0, { stiffness: 100, damping: 30 });
-
-    const onMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const width = rect.width;
-        const height = rect.height;
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
-        const xPct = (mouseX / width - 0.5) * 20;
-        const yPct = (mouseY / height - 0.5) * -20;
-        x.set(xPct);
-        y.set(yPct);
-    };
-
-    const onMouseLeave = () => {
-        x.set(0);
-        y.set(0);
-    };
-
-    return (
-        <motion.div
-            onMouseMove={onMouseMove}
-            onMouseLeave={onMouseLeave}
-            style={{
-                rotateX: y,
-                rotateY: x,
-                transformStyle: "preserve-3d",
-            }}
-            className={className}
-        >
-            <div style={{ transform: "translateZ(50px)" }} className="h-full w-full">
-                {children}
-            </div>
-        </motion.div>
-    );
-};
 
 export const LandingPage: React.FC = () => {
     const navigate = useNavigate();
-    const targetRef = useRef(null);
-    const { scrollYProgress } = useScroll({
-        target: targetRef,
-        offset: ["start end", "end start"]
+
+    // In-page Demo Form State
+    const [demoForm, setDemoForm] = useState({
+        name: '',
+        orgName: '',
+        email: '',
+        orgType: 'COMPANY',
+        message: ''
     });
+    const [demoSubmitted, setDemoSubmitted] = useState(false);
+    const [demoLoading, setDemoLoading] = useState(false);
 
-    const opacity = useTransform(scrollYProgress, [0, 0.2, 0.8, 1], [0, 1, 1, 0]);
-    const scale = useTransform(scrollYProgress, [0, 0.2], [0.8, 1]);
-
-    const fadeIn = {
-        initial: { opacity: 0, y: 30 },
-        whileInView: { opacity: 1, y: 0 },
-        viewport: { once: true },
-        transition: { duration: 0.8, ease: "easeOut" }
+    const handleDemoSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        setDemoLoading(true);
+        setTimeout(() => {
+            setDemoLoading(false);
+            setDemoSubmitted(true);
+        }, 800);
     };
 
     return (
-        <div className="min-h-screen bg-[#010413] text-white selection:bg-blue-500/30 font-sans overflow-x-hidden relative">
-            {/* Starfield Background */}
-            <div className="absolute inset-0 z-0 pointer-events-none opacity-40">
-                {[...Array(50)].map((_, i) => (
-                    <div 
-                        key={i}
-                        className="absolute w-px h-px bg-white rounded-full animate-pulse"
-                        style={{
-                            top: `${Math.random() * 100}%`,
-                            left: `${Math.random() * 100}%`,
-                            animationDelay: `${Math.random() * 5}s`
-                        }}
-                    ></div>
-                ))}
-            </div>
-            {/* Navbar */}
-            <nav className="fixed top-0 w-full z-[100] bg-slate-950/20 backdrop-blur-xl border-b border-white/5 px-8 py-5">
-                <div className="max-w-7xl mx-auto flex items-center justify-between">
-                    <motion.div 
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        className="flex items-center gap-3 group cursor-pointer"
+        <div className="min-h-screen bg-white text-slate-900 font-sans selection:bg-indigo-100 selection:text-indigo-900">
+            {/* Top Announcement Bar */}
+            <div className="bg-gradient-to-r from-indigo-50 via-blue-50 to-teal-50 border-b border-indigo-100/60 px-4 py-2.5 text-center">
+                <p className="text-xs font-semibold text-slate-700 flex items-center justify-center gap-2">
+                    <span className="bg-indigo-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                        New
+                    </span>
+                    <span>Multi-Organization Public SaaS is live. Separate workspaces for Companies, Colleges & Institutes.</span>
+                    <button 
+                        onClick={() => navigate('/register')}
+                        className="text-indigo-600 font-bold hover:underline inline-flex items-center gap-1 ml-1"
                     >
-                        <ShieldCheck className="w-8 h-8 text-blue-500" />
-                        <span className="font-black text-2xl tracking-[0.2em] uppercase">Sentinel <span className="text-blue-500">AI</span></span>
-                    </motion.div>
-                    
-                    <div className="hidden lg:flex items-center gap-12 text-[10px] font-black uppercase tracking-[0.4em] text-slate-500">
-                        {['Explore', 'Features', 'Workflow', 'Security', 'Pricing'].map((item) => (
-                            <a key={item} href={`#${item.toLowerCase()}`} className="hover:text-blue-400 transition-all relative group">
-                                {item}
-                                <span className="absolute -bottom-1 left-0 w-0 h-px bg-blue-500 group-hover:w-full transition-all duration-300"></span>
-                            </a>
-                        ))}
+                        Register your organization <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                </p>
+            </div>
+
+            {/* Header / Navbar */}
+            <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-sm transition-all">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+                    {/* Left: Brand */}
+                    <div 
+                        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} 
+                        className="flex items-center gap-3 cursor-pointer group"
+                    >
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-blue-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 group-hover:scale-105 transition-transform">
+                            <ShieldCheck className="w-6 h-6" />
+                        </div>
+                        <div>
+                            <span className="text-xl font-black tracking-tight text-slate-900 block leading-tight">
+                                Sentinel<span className="text-indigo-600">AI</span>
+                            </span>
+                            <span className="text-[10px] font-bold text-slate-500 tracking-wider uppercase block">
+                                Assessment Platform
+                            </span>
+                        </div>
                     </div>
 
-                    <motion.button 
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        onClick={() => navigate('/login')}
-                        className="bg-blue-600 hover:bg-blue-500 text-white px-8 py-3 rounded-full font-black text-xs uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(37,99,235,0.4)]"
-                    >
-                        Sign In
-                    </motion.button>
+                    {/* Center: Navigation Links */}
+                    <nav className="hidden lg:flex items-center gap-8 text-sm font-semibold text-slate-600">
+                        <a href="#features" className="hover:text-indigo-600 transition-colors">Features</a>
+                        <a href="#solutions" className="hover:text-indigo-600 transition-colors">Solutions</a>
+                        <a href="#how-it-works" className="hover:text-indigo-600 transition-colors">How It Works</a>
+                        <a href="#pricing" className="hover:text-indigo-600 transition-colors">Pricing</a>
+                        <a href="#demo" className="hover:text-indigo-600 transition-colors">Request Demo</a>
+                    </nav>
+
+                    {/* Right: Actions */}
+                    <div className="flex items-center gap-3">
+                        <button
+                            onClick={() => navigate('/login')}
+                            className="text-sm font-bold text-slate-700 hover:text-indigo-600 px-4 py-2 rounded-lg transition-colors"
+                        >
+                            Sign In
+                        </button>
+                        <a
+                            href="#demo"
+                            className="hidden sm:inline-flex text-sm font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 px-4 py-2.5 rounded-xl transition-all"
+                        >
+                            Request Demo
+                        </a>
+                        <button
+                            onClick={() => navigate('/register')}
+                            className="text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 rounded-xl shadow-md shadow-indigo-600/20 hover:shadow-indigo-600/30 transition-all flex items-center gap-1.5"
+                        >
+                            <span>Register Organization</span>
+                            <ArrowRight className="w-4 h-4" />
+                        </button>
+                    </div>
                 </div>
-            </nav>
+            </header>
 
             {/* Hero Section */}
-            <section className="relative min-h-screen flex items-center justify-center pt-20 px-8 overflow-hidden">
-                <div className="max-w-7xl mx-auto relative z-10 w-full grid lg:grid-cols-2 gap-20 items-center">
-                    <div className="text-left py-20 relative">
-                        {/* Decorative Line from Image */}
-                        <div className="absolute top-0 left-0 w-16 h-px bg-white/20"></div>
-                        <div className="absolute top-0 left-0 w-px h-64 bg-gradient-to-b from-white/20 to-transparent"></div>
-                        <div className="absolute top-64 left-0 w-16 h-px bg-white/20"></div>
+            <section className="relative pt-16 pb-20 lg:pt-24 lg:pb-32 overflow-hidden bg-gradient-to-b from-slate-50/80 via-white to-white">
+                {/* Soft ambient color accents */}
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[400px] bg-gradient-to-r from-blue-100/50 via-indigo-100/40 to-teal-100/40 blur-3xl pointer-events-none -z-10" />
 
-                        <motion.div 
-                            initial={{ opacity: 0, x: -50 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            className="pl-8"
-                        >
-                            <h2 className="text-4xl md:text-8xl font-black tracking-[0.1em] mb-12 uppercase leading-none">
-                                Sentinel <br /> <span className="text-blue-500">AI</span>
-                            </h2>
-                            
-                            <div className="mb-12 border-l-2 border-blue-500/50 pl-6">
-                                <h3 className="text-indigo-400 font-black tracking-[0.3em] uppercase text-xs mb-4">In Low Orbit</h3>
-                                <p className="text-slate-400 text-sm max-w-sm font-medium leading-relaxed uppercase tracking-wider">
-                                    Global scale assessment network. Automate integrity with multi-layered AI verification.
-                                </p>
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="grid lg:grid-cols-12 gap-12 lg:gap-8 items-center">
+                        {/* Hero Text */}
+                        <div className="lg:col-span-6 text-left">
+                            <div className="inline-flex items-center gap-2 bg-indigo-50 border border-indigo-200/60 rounded-full px-3.5 py-1.5 text-xs font-bold text-indigo-800 mb-6 shadow-sm">
+                                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                                <span>Multi-Tenant Enterprise Assessment Engine</span>
                             </div>
 
-                            <motion.button 
-                                whileHover={{ x: 10 }}
-                                onClick={() => navigate('/login')}
-                                className="flex items-center gap-3 text-white font-black text-xs uppercase tracking-[0.4em] hover:text-blue-400 transition-colors group"
-                            >
-                                Get Started <ArrowRight className="w-4 h-4 group-hover:translate-x-2 transition-transform" />
-                            </motion.button>
-                        </motion.div>
-                    </div>
+                            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-tight leading-[1.1] mb-6">
+                                Intelligent Assessments. <br />
+                                <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 via-blue-600 to-teal-600">
+                                    Verified Organizations.
+                                </span> <br />
+                                Trusted Decisions.
+                            </h1>
 
-                    <motion.div
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ duration: 1.5 }}
-                        className="flex justify-center items-center"
-                    >
-                        <SatelliteEarth />
-                    </motion.div>
+                            <p className="text-base sm:text-lg text-slate-600 font-normal leading-relaxed mb-8 max-w-xl">
+                                A secure, cloud-based assessment and evaluation platform for companies, colleges, and training centers — with automated proctoring, coding test sandboxes, multi-round analytics, and strict organization-based tenant access control.
+                            </p>
+
+                            {/* CTA Button Group */}
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 mb-8">
+                                <button
+                                    onClick={() => navigate('/register')}
+                                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-7 py-3.5 rounded-xl shadow-lg shadow-indigo-600/25 transition-all text-sm flex items-center justify-center gap-2"
+                                >
+                                    <span>Register Your Organization</span>
+                                    <ArrowRight className="w-4 h-4" />
+                                </button>
+                                <a
+                                    href="#demo"
+                                    className="bg-white hover:bg-slate-50 text-slate-800 font-bold px-7 py-3.5 rounded-xl border border-slate-200 shadow-sm transition-all text-sm text-center"
+                                >
+                                    Request a Demo
+                                </a>
+                            </div>
+
+                            {/* Supporting Trust Line */}
+                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-4">
+                                Used for technical hiring, academic examinations, and skill evaluation
+                            </p>
+
+                            {/* Trust Badges Row */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-4 border-t border-slate-200/80">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200/70 p-2.5 rounded-lg shadow-xs">
+                                    <ShieldCheck className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                    <span className="truncate">Secure Workflows</span>
+                                </div>
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200/70 p-2.5 rounded-lg shadow-xs">
+                                    <Building2 className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                                    <span className="truncate">Multi-Org Access</span>
+                                </div>
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200/70 p-2.5 rounded-lg shadow-xs">
+                                    <Eye className="w-4 h-4 text-teal-600 flex-shrink-0" />
+                                    <span className="truncate">Proctoring Active</span>
+                                </div>
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200/70 p-2.5 rounded-lg shadow-xs">
+                                    <Code2 className="w-4 h-4 text-purple-600 flex-shrink-0" />
+                                    <span className="truncate">Coding Sandbox</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Right: SaaS Product Interface Preview */}
+                        <div className="lg:col-span-6 relative">
+                            {/* Decorative framing element */}
+                            <div className="absolute -inset-2 bg-gradient-to-tr from-indigo-500/10 via-blue-500/10 to-teal-500/10 rounded-2xl blur-lg -z-10" />
+
+                            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl shadow-slate-200/60 overflow-hidden">
+                                {/* Browser Chrome Header */}
+                                <div className="bg-slate-50 border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                        <div className="w-3 h-3 rounded-full bg-rose-400" />
+                                        <div className="w-3 h-3 rounded-full bg-amber-400" />
+                                        <div className="w-3 h-3 rounded-full bg-emerald-400" />
+                                    </div>
+                                    <div className="bg-white border border-slate-200 rounded-md px-4 py-1 text-[11px] font-medium text-slate-500 flex items-center gap-2 shadow-xs">
+                                        <Lock className="w-3 h-3 text-emerald-600" />
+                                        <span>app.sentinel-ai.com/live-assessment/eng-lead-2026</span>
+                                    </div>
+                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                        Live Proctoring
+                                    </span>
+                                </div>
+
+                                {/* Dashboard Mockup Body */}
+                                <div className="p-5 space-y-4 bg-slate-50/50">
+                                    {/* Top Row: Candidate Status & Scoring */}
+                                    <div className="grid grid-cols-3 gap-3">
+                                        <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Candidate</p>
+                                            <p className="text-sm font-bold text-slate-900 mt-0.5">Vikram Sengupta</p>
+                                            <p className="text-[11px] text-slate-500">React Specialist • CS Dept</p>
+                                        </div>
+                                        <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Score & Trust</p>
+                                            <div className="flex items-baseline gap-2 mt-0.5">
+                                                <span className="text-base font-black text-indigo-600">92 / 100</span>
+                                                <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">98% Trust</span>
+                                            </div>
+                                            <p className="text-[11px] text-slate-500">Passed Round 3 of 3</p>
+                                        </div>
+                                        <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">VisionGuard</p>
+                                            <p className="text-sm font-bold text-emerald-700 mt-0.5 flex items-center gap-1">
+                                                <CheckCircle2 className="w-3.5 h-3.5" /> 0 Violations
+                                            </p>
+                                            <p className="text-[11px] text-slate-500">Face & Focus Verified</p>
+                                        </div>
+                                    </div>
+
+                                    {/* Center: In-Browser Code Execution Preview */}
+                                    <div className="bg-slate-900 rounded-xl p-4 text-xs font-mono text-slate-200 shadow-md">
+                                        <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-[11px] text-slate-400 mb-2.5">
+                                            <div className="flex items-center gap-2">
+                                                <span className="w-2 h-2 rounded-full bg-blue-400" />
+                                                <span className="text-slate-200 font-semibold">BinaryTreeSearch.ts</span>
+                                            </div>
+                                            <span className="text-emerald-400 font-medium">Memory: 24MB • Runtime: 18ms</span>
+                                        </div>
+                                        <div className="space-y-1 text-slate-300">
+                                            <p><span className="text-purple-400">export function</span> <span className="text-blue-400">validateBST</span>(root: TreeNode | <span className="text-teal-400">null</span>): <span className="text-yellow-400">boolean</span> &#123;</p>
+                                            <p className="pl-4 text-slate-400">// Automatic proctored sandbox execution with hidden test cases</p>
+                                            <p className="pl-4"><span className="text-purple-400">return</span> helper(root, -<span className="text-blue-300">Infinity</span>, <span className="text-blue-300">Infinity</span>);</p>
+                                            <p>&#125;</p>
+                                        </div>
+                                        <div className="mt-3 pt-2.5 border-t border-slate-800 flex items-center justify-between text-[11px]">
+                                            <span className="text-emerald-400 font-bold flex items-center gap-1.5">
+                                                <CheckCircle className="w-3.5 h-3.5" /> All 16 Test Cases Passed (Hidden + Public)
+                                            </span>
+                                            <span className="bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded font-bold">Execution Clean</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Bottom: Organization Tenant Badge */}
+                                    <div className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+                                        <div className="flex items-center gap-2.5">
+                                            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold text-xs">
+                                                HB
+                                            </div>
+                                            <div>
+                                                <span className="font-bold text-slate-900 block leading-tight">Heal Bharat Services Workspace</span>
+                                                <span className="text-[10px] text-slate-500">Tenant ID: org_heal_bharat • Unlimited Tier</span>
+                                            </div>
+                                        </div>
+                                        <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md">
+                                            Tenant Isolated
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </section>
 
-            {/* Feature List Section: "Unified Platform" */}
-            <section id="features" className="py-32 px-8 bg-slate-950/20 border-y border-white/5">
-                <div className="max-w-7xl mx-auto">
-                    <div className="flex flex-col lg:flex-row justify-between items-end mb-24 gap-12">
-                        <div className="max-w-2xl">
-                            <h2 className="text-blue-500 font-black tracking-[0.4em] uppercase text-xs mb-6">Core Engine</h2>
-                            <h3 className="text-4xl md:text-6xl font-black uppercase leading-tight">One Platform. <br /> Maximum Capabilities.</h3>
+            {/* Trust & Sector Metric Strip */}
+            <section className="py-12 bg-slate-50/70 border-y border-slate-200/80">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <p className="text-center text-xs font-bold uppercase tracking-widest text-slate-500 mb-8">
+                        The Trusted Infrastructure for Secure Assessment & Evaluation
+                    </p>
+
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
+                        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                            <p className="text-3xl font-black text-indigo-600 tracking-tight">500,000+</p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">Assessments Administered</p>
                         </div>
-                        <p className="text-slate-500 text-sm font-bold uppercase tracking-[0.2em] lg:text-right max-w-xs">
-                            Unified assessment stack for modern enterprise engineering.
+                        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                            <p className="text-3xl font-black text-blue-600 tracking-tight">3 Sectors</p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">Companies, Colleges & Institutes</p>
+                        </div>
+                        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                            <p className="text-3xl font-black text-teal-600 tracking-tight">100%</p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">Tenant Data Isolation</p>
+                        </div>
+                        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                            <p className="text-3xl font-black text-purple-600 tracking-tight">99.98%</p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">Platform Availability SLA</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            {/* Core Features Section */}
+            <section id="features" className="py-24 bg-white">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="text-center max-w-3xl mx-auto mb-16">
+                        <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-200/60 px-3.5 py-1.5 rounded-full">
+                            Comprehensive SaaS Capabilities
+                        </span>
+                        <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight mt-4 mb-4">
+                            Everything Required to Test, Proctor & Decide with Confidence
+                        </h2>
+                        <p className="text-slate-600 text-base leading-relaxed">
+                            Engineered from the ground up for academic integrity and corporate hiring rigor. Sentinel AI unifies proctoring, coding test execution, and multi-tenant management under one roof.
                         </p>
                     </div>
 
                     <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-                        {[
-                            { title: "AI Proctoring", desc: "Computer vision and NLP for 100% test integrity.", icon: <ShieldCheck className="w-8 h-8" /> },
-                            { title: "Coding Sandbox", desc: "Full-stack development environments in browser.", icon: <Cpu className="w-8 h-8" /> },
-                            { title: "Aptitude Tests", desc: "Cognitive assessment models for all roles.", icon: <Zap className="w-8 h-8" /> },
-                            { title: "Talent CRM", desc: "End-to-end candidate lifecycle management.", icon: <Users className="w-8 h-8" /> },
-                            { title: "Verification", desc: "Sovereign identity and document validation.", icon: <Award className="w-8 h-8" /> },
-                            { title: "Analytics Hub", desc: "Deep performance insights and ROI tracking.", icon: <BarChart3 className="w-8 h-8" /> }
-                        ].map((item, i) => (
-                            <TiltCard key={i} className="group p-10 rounded-3xl bg-white/[0.02] border border-white/5 hover:border-blue-500/50 transition-all overflow-hidden cursor-pointer">
-                                <div className="p-4 bg-blue-500/10 rounded-2xl w-fit text-blue-500 mb-8 group-hover:bg-blue-600 group-hover:text-white transition-all shadow-xl">
-                                    {item.icon}
+                        {/* Feature 1: AI Proctoring Shield */}
+                        <div className="bg-white rounded-2xl p-7 border border-slate-200 hover:border-indigo-300 hover:shadow-lg transition-all group flex flex-col justify-between">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-6 border border-blue-100 group-hover:scale-105 transition-transform">
+                                    <ShieldCheck className="w-6 h-6" />
                                 </div>
-                                <h4 className="text-2xl font-black uppercase mb-4 tracking-tighter">{item.title}</h4>
-                                <p className="text-slate-500 text-sm font-medium leading-relaxed group-hover:text-slate-300 transition-colors uppercase tracking-wide">{item.desc}</p>
-                            </TiltCard>
-                        ))}
-                    </div>
-                </div>
-            </section>
-
-            {/* Workflow Section */}
-            <section id="workflow" className="py-32 px-8 relative">
-                <div className="max-w-7xl mx-auto">
-                    <div className="text-center mb-24">
-                        <h2 className="text-blue-500 font-black tracking-[0.4em] uppercase text-xs mb-6">Process Flow</h2>
-                        <h3 className="text-4xl md:text-6xl font-black uppercase">How it works</h3>
-                    </div>
-
-                    <div className="grid md:grid-cols-4 gap-12 relative">
-                        <div className="absolute top-1/2 left-0 w-full h-px bg-blue-500/10 hidden md:block"></div>
-                        {[
-                            { step: "01", label: "Configure", icon: <Layers className="w-6 h-6" /> },
-                            { step: "02", label: "Invite", icon: <Users className="w-6 h-6" /> },
-                            { step: "03", label: "Execute", icon: <ShieldCheck className="w-6 h-6" /> },
-                            { step: "04", label: "Review", icon: <BarChart3 className="w-6 h-6" /> }
-                        ].map((item, i) => (
-                            <div key={i} className="relative z-10 flex flex-col items-center">
-                                <div className="mb-6 w-20 h-20 rounded-[2rem] bg-slate-900 border border-white/10 flex items-center justify-center text-blue-400 shadow-2xl group hover:border-blue-500 transition-all duration-300">
-                                    {item.icon}
-                                </div>
-                                <p className="text-[10px] font-black text-blue-500 uppercase tracking-[0.3em] mb-2">{item.step}</p>
-                                <h5 className="font-black text-xl uppercase tracking-widest">{item.label}</h5>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded">
+                                    Integrity Engine
+                                </span>
+                                <h3 className="text-xl font-bold text-slate-900 mt-2.5 mb-2.5">
+                                    AI Proctoring Shield
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                                    VisionGuard gaze analysis, multi-face presence flags, and FocusGuard tab-switch monitoring run directly in the candidate's browser without intrusive software installs.
+                                </p>
                             </div>
-                        ))}
-                    </div>
-                </div>
-            </section>
-
-            {/* Security Section */}
-            <section id="security" className="py-32 px-8 bg-blue-600 rounded-[3rem] mx-4 mb-32 relative overflow-hidden shadow-3xl">
-                <div className="absolute inset-0 bg-blue-500/20 mix-blend-overlay"></div>
-                <div className="max-w-7xl mx-auto relative z-10 grid lg:grid-cols-2 gap-20 items-center">
-                    <div>
-                        <h2 className="text-white/80 font-black tracking-[0.5em] uppercase text-[10px] mb-8">Security Layer</h2>
-                        <h3 className="text-5xl md:text-8xl font-black uppercase leading-[0.85] mb-12">Bank-Grade <br /> Architecture.</h3>
-                        <div className="flex gap-12">
-                             <div className="flex items-center gap-3 text-white font-black text-2xl tracking-tighter uppercase">
-                                <CheckCircle2 className="w-8 h-8" /> GDPR
-                             </div>
-                             <div className="flex items-center gap-3 text-white font-black text-2xl tracking-tighter uppercase">
-                                <CheckCircle2 className="w-8 h-8" /> SOC2
-                             </div>
+                            <div className="pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                <span>Signals for human review</span>
+                                <Check className="w-4 h-4 text-emerald-600" />
+                            </div>
                         </div>
-                    </div>
-                    <div className="p-12 bg-white/10 backdrop-blur-2xl rounded-[3rem] border border-white/20">
-                         <div className="space-y-8">
-                            {[
-                                { title: "End-to-End Encryption", icon: <Lock className="w-6 h-6" /> },
-                                { title: "Automated Compliance", icon: <FileCheck className="w-6 h-6" /> },
-                                { title: "Sovereign Identity", icon: <Users className="w-6 h-6" /> }
-                            ].map((item, i) => (
-                                <div key={i} className="flex items-center gap-6 group cursor-pointer">
-                                    <div className="w-14 h-14 bg-white rounded-2xl flex items-center justify-center text-blue-600 group-hover:rotate-12 transition-transform">
-                                        {item.icon}
-                                    </div>
-                                    <h6 className="font-black text-2xl uppercase tracking-tighter">{item.title}</h6>
+
+                        {/* Feature 2: In-Browser Coding Sandbox */}
+                        <div className="bg-white rounded-2xl p-7 border border-slate-200 hover:border-indigo-300 hover:shadow-lg transition-all group flex flex-col justify-between">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-6 border border-indigo-100 group-hover:scale-105 transition-transform">
+                                    <Code2 className="w-6 h-6" />
                                 </div>
-                            ))}
-                         </div>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded">
+                                    Developer Testing
+                                </span>
+                                <h3 className="text-xl font-bold text-slate-900 mt-2.5 mb-2.5">
+                                    Coding Assessment Sandbox
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                                    Evaluate software engineering candidates with live compilers for TypeScript, JavaScript, Python, C++, Java, and SQL with hidden edge-case test validations.
+                                </p>
+                            </div>
+                            <div className="pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                <span>Multi-language compilation</span>
+                                <Check className="w-4 h-4 text-emerald-600" />
+                            </div>
+                        </div>
+
+                        {/* Feature 3: Organization Verification */}
+                        <div className="bg-white rounded-2xl p-7 border border-slate-200 hover:border-indigo-300 hover:shadow-lg transition-all group flex flex-col justify-between">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center mb-6 border border-teal-100 group-hover:scale-105 transition-transform">
+                                    <Building2 className="w-6 h-6" />
+                                </div>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-600 bg-teal-50 px-2.5 py-0.5 rounded">
+                                    Governance
+                                </span>
+                                <h3 className="text-xl font-bold text-slate-900 mt-2.5 mb-2.5">
+                                    Organization Verification
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                                    All public organizations submit accreditation/license documentation. Platform Super Admins review and approve entities before granting assessment workspace access.
+                                </p>
+                            </div>
+                            <div className="pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                <span>Vetted institutional access</span>
+                                <Check className="w-4 h-4 text-emerald-600" />
+                            </div>
+                        </div>
+
+                        {/* Feature 4: Analytics & PDF/CSV Reports */}
+                        <div className="bg-white rounded-2xl p-7 border border-slate-200 hover:border-indigo-300 hover:shadow-lg transition-all group flex flex-col justify-between">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center mb-6 border border-purple-100 group-hover:scale-105 transition-transform">
+                                    <BarChart3 className="w-6 h-6" />
+                                </div>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded">
+                                    Intelligence
+                                </span>
+                                <h3 className="text-xl font-bold text-slate-900 mt-2.5 mb-2.5">
+                                    Cohort Analytics & Reports
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                                    Detailed score breakdowns, trust scores, hiring funnel conversion metrics, and one-click exportable PDF/CSV reports for executive boards and accreditation audits.
+                                </p>
+                            </div>
+                            <div className="pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                <span>One-click PDF/CSV exports</span>
+                                <Check className="w-4 h-4 text-emerald-600" />
+                            </div>
+                        </div>
+
+                        {/* Feature 5: Workday & Internship Flow */}
+                        <div className="bg-white rounded-2xl p-7 border border-slate-200 hover:border-indigo-300 hover:shadow-lg transition-all group flex flex-col justify-between">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-6 border border-amber-100 group-hover:scale-105 transition-transform">
+                                    <Briefcase className="w-6 h-6" />
+                                </div>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded">
+                                    Operations
+                                </span>
+                                <h3 className="text-xl font-bold text-slate-900 mt-2.5 mb-2.5">
+                                    Workday & Internship Lifecycle
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                                    Integrated candidate application tracking, document verification (Aadhar, marksheets), interview slot booking with PINs, and internship completion feedback reviews.
+                                </p>
+                            </div>
+                            <div className="pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                <span>Full onboarding lifecycle</span>
+                                <Check className="w-4 h-4 text-emerald-600" />
+                            </div>
+                        </div>
+
+                        {/* Feature 6: Multi-Tenant Tenant Isolation */}
+                        <div className="bg-white rounded-2xl p-7 border border-slate-200 hover:border-indigo-300 hover:shadow-lg transition-all group flex flex-col justify-between">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mb-6 border border-rose-100 group-hover:scale-105 transition-transform">
+                                    <Lock className="w-6 h-6" />
+                                </div>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded">
+                                    Security & Privacy
+                                </span>
+                                <h3 className="text-xl font-bold text-slate-900 mt-2.5 mb-2.5">
+                                    Strict Multi-Tenant Isolation
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                                    Complete boundary isolation at database and storage layer. Company A never sees College B data. Each approved organization operates an independent private domain.
+                                </p>
+                            </div>
+                            <div className="pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                <span>Zero cross-tenant data leakage</span>
+                                <Check className="w-4 h-4 text-emerald-600" />
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>
 
-            {/* Live Real-time Reviews */}
-            <section className="py-32 px-8 relative overflow-hidden">
-                <div className="max-w-7xl mx-auto">
-                    <div className="flex items-center justify-between mb-16">
-                        <div>
-                             <h2 className="text-blue-500 font-black tracking-[0.4em] uppercase text-xs mb-4 flex items-center gap-2">
-                                <div className="w-2 h-2 bg-blue-500 rounded-full animate-ping"></div> Live Real-time Feed
-                             </h2>
-                             <h3 className="text-4xl md:text-6xl font-black uppercase">Candidate Feedback</h3>
-                        </div>
-                        <div className="hidden md:block text-right">
-                             <p className="text-3xl font-black text-white leading-none">4.3</p>
-                             <div className="flex gap-1 justify-end mt-1 text-blue-500">
-                                {[1,2,3,4].map(s => <Star key={s} className="w-3 h-3 fill-current" />)}
-                             </div>
-                             <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mt-2 whitespace-nowrap">Average rating from 20+ reviews</p>
-                        </div>
+            {/* Solutions Section (Companies, Colleges, Training Centers) */}
+            <section id="solutions" className="py-24 bg-slate-50/70 border-y border-slate-200/80">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="text-center max-w-3xl mx-auto mb-16">
+                        <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-200/60 px-3.5 py-1.5 rounded-full">
+                            Purpose-Built Solutions
+                        </span>
+                        <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight mt-4 mb-4">
+                            Tailored for Every Assessment Environment
+                        </h2>
+                        <p className="text-slate-600 text-base">
+                            Whether hiring world-class software teams or managing university-wide semester examinations, Sentinel AI delivers dedicated workflows for your sector.
+                        </p>
                     </div>
 
                     <div className="grid md:grid-cols-3 gap-8">
-                        {[
-                            { 
-                                name: "Shreyas Hiru Vanage", 
-                                rating: 5, 
-                                date: "27/01/2026", 
-                                text: "Exam questions was really great and it will help in future career.",
-                                initial: "S"
-                            },
-                            { 
-                                name: "Himanshu Kumar", 
-                                rating: 5, 
-                                date: "25/01/2026", 
-                                text: "The questions were clear and easy to understand. The overall experience was smooth, and I did not face any technical issues.",
-                                initial: "H"
-                            },
-                            { 
-                                name: "Rutuja Maroti Dadge", 
-                                rating: 5, 
-                                date: "25/01/2026", 
-                                text: "The exam had moderate difficulty, the questions were clear, and there were no technical issues.",
-                                initial: "R"
-                            }
-                        ].map((rev, i) => (
-                            <motion.div 
-                                key={i}
-                                initial={{ opacity: 0, y: 20 }}
-                                whileInView={{ opacity: 1, y: 0 }}
-                                transition={{ delay: i * 0.1 }}
-                                className="p-10 rounded-[2.5rem] bg-white/[0.03] border border-white/5 relative group hover:bg-white/10 transition-all"
-                            >
-                                <div className="flex items-center justify-between mb-8">
-                                    <div className="flex items-center gap-4">
-                                        <div className="w-12 h-12 rounded-2xl bg-blue-600 flex items-center justify-center font-black text-white text-xl">
-                                            {rev.initial}
-                                        </div>
-                                        <div>
-                                            <p className="font-black text-white uppercase text-sm tracking-widest">{rev.name}</p>
-                                            <p className="text-[10px] font-bold text-slate-500">{rev.date}</p>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-1 text-blue-500">
-                                        <span className="font-black text-sm mr-1">{rev.rating}</span>
-                                        <Star className="w-4 h-4 fill-current" />
-                                    </div>
+                        {/* Solution 1: Companies */}
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 flex flex-col justify-between hover:shadow-md transition-shadow">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-6 border border-blue-100">
+                                    <Building2 className="w-6 h-6" />
                                 </div>
-                                <p className="text-slate-400 text-lg font-medium leading-relaxed italic">"{rev.text}"</p>
-                            </motion.div>
-                        ))}
+                                <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
+                                    For Companies & Enterprises
+                                </span>
+                                <h3 className="text-2xl font-bold text-slate-900 mt-1 mb-3">
+                                    Technical Hiring & Recruitment
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-6">
+                                    Cut interview cycle times by 70%. Screen engineering candidates using practical coding challenges and automated proctoring before initial interviews.
+                                </p>
+
+                                <ul className="space-y-3 text-sm text-slate-700 mb-8">
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-blue-600 mt-0.5 flex-shrink-0" />
+                                        <span>Full-stack coding tests with hidden unit test verification</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-blue-600 mt-0.5 flex-shrink-0" />
+                                        <span>AI proctoring alerts for unauthorized tab switching or devices</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-blue-600 mt-0.5 flex-shrink-0" />
+                                        <span>Candidate interview scheduling & automated slot distribution</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-blue-600 mt-0.5 flex-shrink-0" />
+                                        <span>Workday applicant pipeline & document onboarding checks</span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/register?type=company')}
+                                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition-all text-sm flex items-center justify-center gap-2 shadow-sm"
+                            >
+                                <span>Register Your Company</span>
+                                <ArrowRight className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        {/* Solution 2: Colleges */}
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 flex flex-col justify-between hover:shadow-md transition-shadow">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center mb-6 border border-purple-100">
+                                    <GraduationCap className="w-6 h-6" />
+                                </div>
+                                <span className="text-xs font-bold uppercase tracking-wider text-purple-600">
+                                    For Colleges & Universities
+                                </span>
+                                <h3 className="text-2xl font-bold text-slate-900 mt-1 mb-3">
+                                    Academic & Semester Exams
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-6">
+                                    Administer remote or campus-wide coding examinations, practice tests, and viva evaluations with dependable anti-cheat monitoring.
+                                </p>
+
+                                <ul className="space-y-3 text-sm text-slate-700 mb-8">
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-purple-600 mt-0.5 flex-shrink-0" />
+                                        <span>Department-wise student cohort and branch grouping</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-purple-600 mt-0.5 flex-shrink-0" />
+                                        <span>Subjective, MCQ, and coding mixed examination papers</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-purple-600 mt-0.5 flex-shrink-0" />
+                                        <span>Multi-face detection & webcam audit recording timeline</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-purple-600 mt-0.5 flex-shrink-0" />
+                                        <span>Official institutional PDF transcripts with grade distribution</span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/register?type=college')}
+                                className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 rounded-xl transition-all text-sm flex items-center justify-center gap-2 shadow-sm"
+                            >
+                                <span>Register Your College</span>
+                                <ArrowRight className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        {/* Solution 3: Training Centers */}
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 flex flex-col justify-between hover:shadow-md transition-shadow">
+                            <div>
+                                <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center mb-6 border border-teal-100">
+                                    <BookOpen className="w-6 h-6" />
+                                </div>
+                                <span className="text-xs font-bold uppercase tracking-wider text-teal-600">
+                                    For Training Centers & Institutes
+                                </span>
+                                <h3 className="text-2xl font-bold text-slate-900 mt-1 mb-3">
+                                    Placement & Certification Prep
+                                </h3>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-6">
+                                    Prepare learners for corporate placement drives with simulated hiring rounds, mock interviews, and technical benchmarking tests.
+                                </p>
+
+                                <ul className="space-y-3 text-sm text-slate-700 mb-8">
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-teal-600 mt-0.5 flex-shrink-0" />
+                                        <span>Student batch tracking across week-by-week curriculum stages</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-teal-600 mt-0.5 flex-shrink-0" />
+                                        <span>Placement-readiness benchmark scores & gap analytics</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-teal-600 mt-0.5 flex-shrink-0" />
+                                        <span>Faculty evaluator scoring for subjective project tasks</span>
+                                    </li>
+                                    <li className="flex items-start gap-2.5">
+                                        <CheckCircle2 className="w-4 h-4 text-teal-600 mt-0.5 flex-shrink-0" />
+                                        <span>Mock interview scheduling with video meet links and feedback</span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/register?type=training_center')}
+                                className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 rounded-xl transition-all text-sm flex items-center justify-center gap-2 shadow-sm"
+                            >
+                                <span>Register Training Center</span>
+                                <ArrowRight className="w-4 h-4" />
+                            </button>
+                        </div>
                     </div>
                 </div>
             </section>
 
-            {/* CTA Final */}
+            {/* How It Works Section */}
+            <section id="how-it-works" className="py-24 bg-white">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="text-center max-w-2xl mx-auto mb-16">
+                        <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-200/60 px-3.5 py-1.5 rounded-full">
+                            Simple 5-Step Process
+                        </span>
+                        <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight mt-4 mb-4">
+                            How Sentinel AI Works
+                        </h2>
+                        <p className="text-slate-600 text-base">
+                            From verification to insightful grading, get your private organizational testing environment operating smoothly in minutes.
+                        </p>
+                    </div>
 
-            <section className="py-40 px-8 text-center relative overflow-hidden">
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-px bg-blue-500/20"></div>
-                <div className="max-w-4xl mx-auto relative z-10">
-                    <h3 className="text-5xl md:text-[8rem] font-black uppercase leading-[0.85] mb-16 tracking-tighter">Ready to <br /> Verify?</h3>
-                    <motion.button 
-                        whileHover={{ scale: 1.05 }}
-                        onClick={() => navigate('/login')}
-                        className="bg-white text-slate-950 px-20 py-8 rounded-full font-black text-xl uppercase tracking-[0.2em] shadow-3xl hover:bg-blue-500 hover:text-white transition-all duration-500"
-                    >
-                        Initiate Now
-                    </motion.button>
+                    <div className="grid md:grid-cols-5 gap-6 relative">
+                        {[
+                            {
+                                step: '01',
+                                title: 'Register Organization',
+                                desc: 'Submit company, college, or institute registration credentials and verification documents.',
+                                icon: Building2,
+                                color: 'indigo'
+                            },
+                            {
+                                step: '02',
+                                title: 'Super Admin Review',
+                                desc: 'Platform administrators verify your organization authenticity before granting access.',
+                                icon: ShieldCheck,
+                                color: 'blue'
+                            },
+                            {
+                                step: '03',
+                                title: 'Configure Tests',
+                                desc: 'Build assessments using coding problems, MCQs, or subjective tasks from the question bank.',
+                                icon: Cpu,
+                                color: 'teal'
+                            },
+                            {
+                                step: '04',
+                                title: 'Invite Candidates',
+                                desc: 'Send secure, one-time candidate test tokens via email or bulk CSV batch import.',
+                                icon: Users,
+                                color: 'purple'
+                            },
+                            {
+                                step: '05',
+                                title: 'Review & Decide',
+                                desc: 'Analyze proctored recordings, cheat scores, code execution, and export PDF reports.',
+                                icon: BarChart3,
+                                color: 'emerald'
+                            }
+                        ].map((item, idx) => {
+                            const Icon = item.icon;
+                            return (
+                                <div key={idx} className="bg-slate-50 border border-slate-200/80 rounded-2xl p-6 relative flex flex-col justify-between hover:bg-white hover:shadow-md transition-all">
+                                    <div>
+                                        <div className="flex items-center justify-between mb-4">
+                                            <span className="text-xs font-black text-indigo-600 bg-indigo-50 border border-indigo-200/60 px-2.5 py-1 rounded-md">
+                                                {item.step}
+                                            </span>
+                                            <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shadow-xs">
+                                                <Icon className="w-4 h-4 text-indigo-600" />
+                                            </div>
+                                        </div>
+                                        <h4 className="text-base font-bold text-slate-900 mb-2">{item.title}</h4>
+                                        <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            </section>
+
+            {/* Pricing Section */}
+            <section id="pricing" className="py-24 bg-slate-50/70 border-y border-slate-200/80">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="text-center max-w-3xl mx-auto mb-16">
+                        <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-200/60 px-3.5 py-1.5 rounded-full">
+                            Transparent SaaS Tiers
+                        </span>
+                        <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight mt-4 mb-4">
+                            Straightforward Plans for Every Scale
+                        </h2>
+                        <p className="text-slate-600 text-base">
+                            Custom entitlements configured per organization. Heal Bharat Services internal access remains permanently unrestricted.
+                        </p>
+                    </div>
+
+                    <div className="grid md:grid-cols-3 gap-8 items-stretch">
+                        {/* Starter Tier */}
+                        <div className="bg-white rounded-2xl border border-slate-200 p-8 flex flex-col justify-between shadow-xs hover:shadow-md transition-shadow">
+                            <div>
+                                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Pilot & Small Teams</span>
+                                <h3 className="text-2xl font-black text-slate-900 mt-1 mb-2">Starter</h3>
+                                <p className="text-xs text-slate-500 mb-6">For department pilots, exploratory tests, and small cohorts.</p>
+
+                                <div className="mb-6 pb-6 border-b border-slate-100">
+                                    <span className="text-2xl font-bold text-slate-800">Contact for Pricing</span>
+                                    <p className="text-xs text-slate-500 mt-1">Billed per active testing cycle</p>
+                                </div>
+
+                                <ul className="space-y-3 text-xs text-slate-700 mb-8">
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>Up to 100 Assessment attempts / mo</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>250 Active candidate profiles</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>2 Staff seats (Recruiter / Faculty)</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>Core MCQ & Coding test execution</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>Standard email support</span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/register')}
+                                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-3 rounded-xl transition-colors text-xs uppercase tracking-wider"
+                            >
+                                Apply for Starter
+                            </button>
+                        </div>
+
+                        {/* Professional Tier (Recommended) */}
+                        <div className="bg-white rounded-2xl border-2 border-indigo-600 p-8 flex flex-col justify-between shadow-xl relative transform md:-translate-y-2">
+                            <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-indigo-600 text-white px-4 py-1 rounded-full text-[10px] font-black uppercase tracking-widest shadow-md">
+                                Recommended
+                            </span>
+                            <div>
+                                <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">Scaling Organizations</span>
+                                <h3 className="text-2xl font-black text-slate-900 mt-1 mb-2">Professional</h3>
+                                <p className="text-xs text-slate-500 mb-6">For active corporate recruitment and college departments.</p>
+
+                                <div className="mb-6 pb-6 border-b border-slate-100">
+                                    <span className="text-2xl font-bold text-indigo-950">Custom Quote Available</span>
+                                    <p className="text-xs text-slate-500 mt-1">Volume-tiered annual agreements</p>
+                                </div>
+
+                                <ul className="space-y-3 text-xs text-slate-700 mb-8">
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span className="font-semibold">Up to 1,000 Assessment attempts / mo</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span>2,500 Candidate profiles stored</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span>10 Staff seats with Role-Based Access Control</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span>Full AI Proctoring Shield (VisionGuard & Focus)</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span>Executive PDF & CSV cohort reports</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span>Priority email & account assistance</span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/register')}
+                                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-md shadow-indigo-600/30 text-xs uppercase tracking-wider"
+                            >
+                                Apply for Professional
+                            </button>
+                        </div>
+
+                        {/* Enterprise Tier */}
+                        <div className="bg-white rounded-2xl border border-slate-200 p-8 flex flex-col justify-between shadow-xs hover:shadow-md transition-shadow">
+                            <div>
+                                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Large Institutions</span>
+                                <h3 className="text-2xl font-black text-slate-900 mt-1 mb-2">Enterprise</h3>
+                                <p className="text-xs text-slate-500 mb-6">Unlimited throughput, customized white-labeling, and dedicated SLA.</p>
+
+                                <div className="mb-6 pb-6 border-b border-slate-100">
+                                    <span className="text-2xl font-bold text-slate-800">Enterprise Agreement</span>
+                                    <p className="text-xs text-slate-500 mt-1">Tailored to university or multi-branch needs</p>
+                                </div>
+
+                                <ul className="space-y-3 text-xs text-slate-700 mb-8">
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>Unlimited assessment attempts & candidates</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>Unlimited staff seats & department branches</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>Custom branding, logos, and portal theme</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>Live Proctoring Cockpit with video audit archives</span>
+                                    </li>
+                                    <li className="flex items-center gap-2.5">
+                                        <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                                        <span>Dedicated technical account manager & 99.98% SLA</span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <a
+                                href="#demo"
+                                className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-xl transition-colors text-xs uppercase tracking-wider text-center block"
+                            >
+                                Request Enterprise Demo
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            {/* In-Page Request Demo Section */}
+            <section id="demo" className="py-24 bg-white">
+                <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/70 border border-indigo-100 rounded-3xl p-8 sm:p-12 shadow-xl">
+                        <div className="grid lg:grid-cols-12 gap-10 items-center">
+                            {/* Left Text */}
+                            <div className="lg:col-span-5 text-left">
+                                <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 bg-indigo-100/60 border border-indigo-200 px-3 py-1 rounded-full">
+                                    Walkthrough
+                                </span>
+                                <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight mt-4 mb-3">
+                                    See Sentinel AI in Action
+                                </h2>
+                                <p className="text-sm text-slate-600 leading-relaxed mb-6 font-medium">
+                                    Book a personalized walkthrough to explore how Sentinel AI supports your hiring, academic examination, or training workflows.
+                                </p>
+
+                                <div className="space-y-3 text-xs text-slate-700 font-semibold">
+                                    <div className="flex items-center gap-2">
+                                        <CheckCircle2 className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span>Live demo of the VisionGuard AI proctoring shield</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <CheckCircle2 className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span>In-browser coding sandbox compiler walkthrough</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <CheckCircle2 className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                                        <span>Overview of tenant verification and security standards</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Right Form */}
+                            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
+                                {demoSubmitted ? (
+                                    <div className="text-center py-10 space-y-3">
+                                        <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-100">
+                                            <CheckCircle2 className="w-8 h-8" />
+                                        </div>
+                                        <h3 className="text-xl font-bold text-slate-900">Demo Request Received!</h3>
+                                        <p className="text-xs text-slate-600 max-w-sm mx-auto">
+                                            Thank you, <span className="font-semibold text-slate-900">{demoForm.name}</span>. A Sentinel platform specialist will reach out to <span className="font-semibold text-slate-900">{demoForm.email}</span> within 24 hours.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <form onSubmit={handleDemoSubmit} className="space-y-4">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1.5">Your Full Name *</label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={demoForm.name}
+                                                    onChange={e => setDemoForm({ ...demoForm, name: e.target.value })}
+                                                    placeholder="Dr. Anand Verma / Jane Doe"
+                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1.5">Official Work Email *</label>
+                                                <input
+                                                    type="email"
+                                                    required
+                                                    value={demoForm.email}
+                                                    onChange={e => setDemoForm({ ...demoForm, email: e.target.value })}
+                                                    placeholder="name@organization.com"
+                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1.5">Organization Name *</label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={demoForm.orgName}
+                                                    onChange={e => setDemoForm({ ...demoForm, orgName: e.target.value })}
+                                                    placeholder="Acme Inc. / City University"
+                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-slate-700 mb-1.5">Organization Category *</label>
+                                                <select
+                                                    value={demoForm.orgType}
+                                                    onChange={e => setDemoForm({ ...demoForm, orgType: e.target.value })}
+                                                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium bg-white"
+                                                >
+                                                    <option value="COMPANY">Company / Enterprise</option>
+                                                    <option value="COLLEGE">College / University</option>
+                                                    <option value="TRAINING_CENTER">Training Center / Institute</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1.5">Testing Needs or Message (Optional)</label>
+                                            <textarea
+                                                rows={3}
+                                                value={demoForm.message}
+                                                onChange={e => setDemoForm({ ...demoForm, message: e.target.value })}
+                                                placeholder="Tell us about your testing volume, language requirements, or assessment goals..."
+                                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                                            />
+                                        </div>
+
+                                        <button
+                                            type="submit"
+                                            disabled={demoLoading}
+                                            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-md shadow-indigo-600/20 text-xs uppercase tracking-wider flex items-center justify-center gap-2"
+                                        >
+                                            <Send className="w-3.5 h-3.5" />
+                                            <span>{demoLoading ? 'Submitting Request...' : 'Request Demo'}</span>
+                                        </button>
+                                    </form>
+                                )}
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </section>
 
             {/* Footer */}
-            <footer className="py-24 px-8 border-t border-white/5 bg-[#010413]">
-                <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-12 opacity-50">
-                    <div className="flex items-center gap-3 grayscale">
-                        <ShieldCheck className="w-6 h-6" />
-                        <span className="font-black text-xl uppercase tracking-widest text-white">Sentinel AI</span>
+            <footer className="bg-slate-50 border-t border-slate-200 py-16 text-slate-600 text-xs">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-8 mb-12">
+                        {/* Brand Column */}
+                        <div className="col-span-2">
+                            <div className="flex items-center gap-2.5 mb-3">
+                                <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold">
+                                    <ShieldCheck className="w-5 h-5" />
+                                </div>
+                                <span className="font-black text-lg text-slate-900 tracking-tight">Sentinel AI</span>
+                            </div>
+                            <p className="text-xs text-slate-500 leading-relaxed max-w-sm mb-4">
+                                Intelligent Assessments. Verified Organizations. Trusted Decisions. High-integrity assessment infrastructure for companies, colleges, and training academies.
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                                © {new Date().getFullYear()} Sentinel AI Platform. All rights reserved.
+                            </p>
+                        </div>
+
+                        {/* Solutions */}
+                        <div>
+                            <p className="font-bold uppercase tracking-wider text-slate-900 mb-3 text-[11px]">Solutions</p>
+                            <ul className="space-y-2">
+                                <li><a href="#solutions" className="hover:text-indigo-600 transition-colors">For Companies</a></li>
+                                <li><a href="#solutions" className="hover:text-indigo-600 transition-colors">For Colleges</a></li>
+                                <li><a href="#solutions" className="hover:text-indigo-600 transition-colors">For Training Centers</a></li>
+                                <li><a href="#features" className="hover:text-indigo-600 transition-colors">AI Proctoring Shield</a></li>
+                                <li><a href="#features" className="hover:text-indigo-600 transition-colors">Coding Sandbox</a></li>
+                            </ul>
+                        </div>
+
+                        {/* Quick Links */}
+                        <div>
+                            <p className="font-bold uppercase tracking-wider text-slate-900 mb-3 text-[11px]">Platform</p>
+                            <ul className="space-y-2">
+                                <li><a href="#pricing" className="hover:text-indigo-600 transition-colors">Pricing & Plans</a></li>
+                                <li><button onClick={() => navigate('/login')} className="hover:text-indigo-600 transition-colors">Portal Sign In</button></li>
+                                <li><button onClick={() => navigate('/register')} className="hover:text-indigo-600 transition-colors">Register Organization</button></li>
+                                <li><a href="#demo" className="hover:text-indigo-600 transition-colors">Request a Demo</a></li>
+                                <li><button onClick={() => navigate('/login')} className="hover:text-indigo-600 transition-colors">Admin Login</button></li>
+                            </ul>
+                        </div>
+
+                        {/* Contact & Security */}
+                        <div>
+                            <p className="font-bold uppercase tracking-wider text-slate-900 mb-3 text-[11px]">Trust & Legal</p>
+                            <ul className="space-y-2">
+                                <li><span className="text-slate-500">Security & Privacy</span></li>
+                                <li><span className="text-slate-500">Terms of Service</span></li>
+                                <li><span className="text-slate-500">Tenant Isolation Policy</span></li>
+                                <li><span className="text-slate-500">Proctoring Transparency</span></li>
+                                <li><a href="mailto:support@sentinel-ai.com" className="hover:text-indigo-600 transition-colors">support@sentinel-ai.com</a></li>
+                            </ul>
+                        </div>
                     </div>
-                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-center">© 2024 SENTINEL AI PLATFORM. DEVELOPED AS A SECURE ENTERPRISE LAYER.</p>
-                    <div className="flex gap-8 text-[10px] font-black uppercase tracking-[0.3em]">
-                        <span className="cursor-pointer hover:text-blue-500 transition-colors">Privacy</span>
-                        <span className="cursor-pointer hover:text-blue-500 transition-colors">Legal</span>
+
+                    <div className="pt-8 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500">
+                        <p>Sentinel AI • Enterprise Multi-Tenant Assessment & Proctoring Core</p>
+                        <p className="mt-2 sm:mt-0">Powered by Heal Bharat Services</p>
                     </div>
                 </div>
             </footer>

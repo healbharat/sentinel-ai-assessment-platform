@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { db } from '../services/db';
 import { Button } from '../components/ui/Button';
-import { UploadCloud, CheckCircle, AlertCircle, FileText } from 'lucide-react';
+import { UploadCloud, CheckCircle2, AlertCircle, FileText, ShieldCheck, ArrowRight } from 'lucide-react';
 import { SelectedStudent } from '../types';
 
 export const DocumentVerificationPage: React.FC = () => {
@@ -37,13 +37,12 @@ export const DocumentVerificationPage: React.FC = () => {
         if (e.target.files && e.target.files[0]) {
             const file = e.target.files[0];
 
-            // Validation
-            if (file.size > 50 * 1024) { // 50KB
-                alert(`File ${file.name} is too large. Max size is 50KB.`);
+            if (file.size > 50 * 1024) {
+                alert(`File ${file.name} is too large. Maximum allowed size is 50KB.`);
                 return;
             }
             if (!['image/jpeg', 'image/png', 'image/jpg', 'application/pdf'].includes(file.type)) {
-                alert(`Invalid file type for ${file.name}. Only JPG, PNG, PDF allowed.`);
+                alert(`Invalid file format for ${file.name}. Only JPG, PNG, and PDF files are accepted.`);
                 return;
             }
 
@@ -64,18 +63,16 @@ export const DocumentVerificationPage: React.FC = () => {
         e.preventDefault();
         if (!student) return;
         if (!files.aadhar || !files.marksheet || !files.passportPhoto) {
-            alert("Please upload Aadhar Card, Marksheet and Passport Photo.");
+            alert("Please upload your Aadhar Card, Marksheet, and Passport Photo.");
             return;
         }
 
         setSubmitting(true);
         try {
-            // Convert to Base64 (since files are small < 50KB)
             const aadharUrl = await convertToBase64(files.aadhar);
             const marksheetUrl = await convertToBase64(files.marksheet);
             const passportPhotoUrl = await convertToBase64(files.passportPhoto);
 
-            // Construct documents object preventing undefined values which Firestore hates
             const documents: any = { marksheetUrl, aadharUrl, passportPhotoUrl };
 
             await db.updateSelectedStudent(student.id, {
@@ -84,83 +81,125 @@ export const DocumentVerificationPage: React.FC = () => {
             });
 
             setStudent(prev => prev ? { ...prev, status: 'DOCS_UPLOADED' } : null);
-            alert("Documents submitted successfully!");
+            alert("Documents submitted successfully.");
         } catch (err) {
             console.error(err);
-            alert("Error submitting documents.");
+            alert("Error submitting documents. Please try again.");
         } finally {
             setSubmitting(false);
         }
     };
 
-    if (loading) return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
-    if (error || !student) return <div className="min-h-screen flex items-center justify-center text-red-500">{error || "Student not found"}</div>;
+    if (loading) {
+        return (
+            <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+                <div className="flex items-center gap-3 text-slate-600 text-sm">
+                    <div className="w-5 h-5 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
+                    <span>Loading verification portal...</span>
+                </div>
+            </div>
+        );
+    }
+
+    if (error || !student) {
+        return (
+            <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-sm w-full text-center shadow-sm">
+                    <div className="w-12 h-12 bg-red-50 border border-red-200 rounded-xl flex items-center justify-center mx-auto mb-4 text-red-600">
+                        <AlertCircle className="w-6 h-6" />
+                    </div>
+                    <h1 className="text-base font-bold text-slate-900 mb-1">Access link expired</h1>
+                    <p className="text-xs text-slate-500">{error || "Student record not found."}</p>
+                </div>
+            </div>
+        );
+    }
 
     if (student.status === 'DOCS_UPLOADED' || student.status === 'VERIFIED') {
         return (
-            <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-                <div className="bg-slate-800/50 backdrop-blur-xl border border-slate-700 p-8 rounded-3xl shadow-2xl text-center max-w-lg w-full">
-                    <CheckCircle className="w-20 h-20 text-emerald-400 mx-auto mb-6" />
-                    <h1 className="text-3xl font-bold text-white mb-2">Documents Submitted</h1>
-                    <p className="text-slate-400 text-lg">
-                        Your documents have been received and are pending verification by the admin.
+            <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 md:p-10 text-center max-w-lg w-full">
+                    <div className="w-16 h-16 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-center mx-auto mb-5 text-emerald-600">
+                        <CheckCircle2 className="w-8 h-8" />
+                    </div>
+                    <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-3">
+                        {student.status === 'VERIFIED' ? 'Verified' : 'Under review'}
+                    </span>
+                    <h1 className="text-2xl font-bold text-slate-900 mb-2">Documents received</h1>
+                    <p className="text-sm text-slate-600 mb-6 leading-relaxed">
+                        Your identification and academic credentials have been securely stored and queued for organization verification.
                     </p>
                     {student.status === 'VERIFIED' && (
-                        <div className="mt-6 p-4 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-xl font-medium">
-                            Congratulations! Your documents have been verified.
+                        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-medium mb-6">
+                            Verification complete. Your onboarding process has officially progressed.
                         </div>
                     )}
+                    <Button variant="secondary" onClick={() => navigate('/')} className="w-full">
+                        Return to home
+                    </Button>
                 </div>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 sm:p-6 lg:p-8 font-sans">
-            <div className="w-full max-w-2xl bg-slate-800/40 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-slate-700/50 transition-all duration-300">
-                <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-600 p-8 relative overflow-hidden">
-                    <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
-                    <div className="relative z-10">
-                        <h1 className="text-3xl font-extrabold text-white tracking-tight">Document Verification</h1>
-                        <p className="text-indigo-100 mt-2 text-lg font-medium opacity-90">Securely securely submit your required documents.</p>
+        <div className="min-h-screen bg-slate-50 py-10 px-4">
+            <div className="max-w-2xl mx-auto">
+                {/* Brand / Header */}
+                <div className="text-center mb-8">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 mb-3">
+                        <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Secure credential verification</span>
                     </div>
+                    <h1 className="text-2xl md:text-3xl font-bold text-slate-900">Document verification</h1>
+                    <p className="text-sm text-slate-600 mt-1">Please provide the required verification records to proceed with onboarding.</p>
                 </div>
 
-                <div className="p-8 sm:p-10">
-                    <div className="mb-8 pb-8 border-b border-slate-700/50">
-                        <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-                            <FileText className="w-5 h-5 text-indigo-400" /> Candidate Details
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-6 md:p-8">
+                    {/* Candidate Details */}
+                    <div className="mb-6 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                        <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-blue-600" />
+                            <span>Candidate information</span>
                         </h2>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-slate-300">
-                            <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50">
-                                <p className="text-sm text-slate-400 mb-1">Full Name</p>
-                                <p className="font-semibold text-white truncate">{student.name}</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div>
+                                <span className="text-slate-500">Full name:</span>
+                                <span className="font-semibold text-slate-900 ml-1.5">{student.name}</span>
                             </div>
-                            <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50">
-                                <p className="text-sm text-slate-400 mb-1">Email Address</p>
-                                <p className="font-semibold text-white truncate">{student.email}</p>
+                            <div>
+                                <span className="text-slate-500">Email:</span>
+                                <span className="font-semibold text-slate-900 ml-1.5">{student.email}</span>
                             </div>
                         </div>
                     </div>
 
-                    <form onSubmit={handleSubmit} className="space-y-8">
-                        <div className="bg-amber-500/10 border border-amber-500/20 p-5 rounded-xl flex gap-4 text-amber-200/90 shadow-inner">
-                            <AlertCircle className="w-6 h-6 flex-shrink-0 text-amber-500" />
+                    <form onSubmit={handleSubmit} className="space-y-6">
+                        {/* Requirements Banner */}
+                        <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl flex gap-3 text-amber-900 text-xs">
+                            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
                             <div>
-                                <p className="font-bold text-amber-400 mb-2">Upload Requirements</p>
-                                <ul className="list-disc ml-5 space-y-1 text-sm font-medium">
-                                    <li>Max file size: <span className="text-amber-100">50KB per file</span></li>
-                                    <li>Supported formats: <span className="text-amber-100">JPG, PNG, PDF</span></li>
-                                    <li>Required: <span className="text-amber-100">Aadhar, Marksheet & Passport Photo</span></li>
+                                <p className="font-semibold mb-1 text-amber-800">Upload guidelines</p>
+                                <ul className="list-disc ml-4 space-y-0.5 text-amber-700">
+                                    <li>Maximum file size: 50 KB per document</li>
+                                    <li>Supported formats: JPG, PNG, or PDF</li>
+                                    <li>All 3 documents are required for review</li>
                                 </ul>
                             </div>
                         </div>
 
-                        <div className="space-y-6">
+                        {/* File Inputs */}
+                        <div className="space-y-4">
                             {/* Aadhar */}
-                            <div className="group">
-                                <label className="block text-sm font-bold text-slate-300 mb-3 ml-1 uppercase tracking-wider">Aadhar Card</label>
-                                <div className={`relative border-2 border-dashed ${files.aadhar ? 'border-emerald-500 bg-emerald-500/5' : 'border-slate-600 hover:border-indigo-400 hover:bg-slate-800/50'} rounded-2xl p-8 text-center transition-all duration-300 cursor-pointer`}>
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
+                                    Aadhar card <span className="text-red-500">*</span>
+                                </label>
+                                <div className={`relative border-2 border-dashed rounded-xl p-6 text-center transition-all cursor-pointer ${
+                                    files.aadhar 
+                                        ? 'border-emerald-300 bg-emerald-50/40' 
+                                        : 'border-slate-200 hover:border-blue-400 bg-slate-50/50'
+                                }`}>
                                     <input
                                         type="file"
                                         accept=".jpg,.jpeg,.png,.pdf"
@@ -168,27 +207,30 @@ export const DocumentVerificationPage: React.FC = () => {
                                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                                     />
                                     {files.aadhar ? (
-                                        <div className="flex flex-col items-center gap-3">
-                                            <div className="w-12 h-12 bg-emerald-500/20 rounded-full flex items-center justify-center">
-                                                <CheckCircle className="w-6 h-6 text-emerald-400" />
-                                            </div>
-                                            <span className="text-emerald-400 font-medium">{files.aadhar.name}</span>
+                                        <div className="flex items-center justify-center gap-2 text-emerald-700 text-xs font-semibold">
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                            <span>{files.aadhar.name}</span>
                                         </div>
                                     ) : (
-                                        <div className="flex flex-col items-center gap-3">
-                                            <div className="w-14 h-14 bg-slate-800 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
-                                                <UploadCloud className="w-7 h-7 text-indigo-400" />
-                                            </div>
-                                            <span className="text-slate-400 font-medium">Click to browse or drag & drop</span>
+                                        <div className="flex flex-col items-center gap-1.5 text-xs text-slate-500">
+                                            <UploadCloud className="w-6 h-6 text-slate-400" />
+                                            <span className="font-medium text-slate-700">Click or drag file here</span>
+                                            <span className="text-[11px] text-slate-400">Government-issued identity document</span>
                                         </div>
                                     )}
                                 </div>
                             </div>
 
                             {/* Marksheet */}
-                            <div className="group">
-                                <label className="block text-sm font-bold text-slate-300 mb-3 ml-1 uppercase tracking-wider">Current Year Marksheet</label>
-                                <div className={`relative border-2 border-dashed ${files.marksheet ? 'border-emerald-500 bg-emerald-500/5' : 'border-slate-600 hover:border-indigo-400 hover:bg-slate-800/50'} rounded-2xl p-8 text-center transition-all duration-300 cursor-pointer`}>
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
+                                    Academic marksheet <span className="text-red-500">*</span>
+                                </label>
+                                <div className={`relative border-2 border-dashed rounded-xl p-6 text-center transition-all cursor-pointer ${
+                                    files.marksheet 
+                                        ? 'border-emerald-300 bg-emerald-50/40' 
+                                        : 'border-slate-200 hover:border-blue-400 bg-slate-50/50'
+                                }`}>
                                     <input
                                         type="file"
                                         accept=".jpg,.jpeg,.png,.pdf"
@@ -196,27 +238,30 @@ export const DocumentVerificationPage: React.FC = () => {
                                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                                     />
                                     {files.marksheet ? (
-                                        <div className="flex flex-col items-center gap-3">
-                                            <div className="w-12 h-12 bg-emerald-500/20 rounded-full flex items-center justify-center">
-                                                <CheckCircle className="w-6 h-6 text-emerald-400" />
-                                            </div>
-                                            <span className="text-emerald-400 font-medium">{files.marksheet.name}</span>
+                                        <div className="flex items-center justify-center gap-2 text-emerald-700 text-xs font-semibold">
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                            <span>{files.marksheet.name}</span>
                                         </div>
                                     ) : (
-                                        <div className="flex flex-col items-center gap-3">
-                                            <div className="w-14 h-14 bg-slate-800 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
-                                                <UploadCloud className="w-7 h-7 text-indigo-400" />
-                                            </div>
-                                            <span className="text-slate-400 font-medium">Click to browse or drag & drop</span>
+                                        <div className="flex flex-col items-center gap-1.5 text-xs text-slate-500">
+                                            <UploadCloud className="w-6 h-6 text-slate-400" />
+                                            <span className="font-medium text-slate-700">Click or drag file here</span>
+                                            <span className="text-[11px] text-slate-400">Current or most recent semester marksheet</span>
                                         </div>
                                     )}
                                 </div>
                             </div>
 
                             {/* Passport Photo */}
-                            <div className="group">
-                                <label className="block text-sm font-bold text-slate-300 mb-3 ml-1 uppercase tracking-wider">Passport Size Photograph</label>
-                                <div className={`relative border-2 border-dashed ${files.passportPhoto ? 'border-emerald-500 bg-emerald-500/5' : 'border-slate-600 hover:border-indigo-400 hover:bg-slate-800/50'} rounded-2xl p-8 text-center transition-all duration-300 cursor-pointer`}>
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
+                                    Passport size photograph <span className="text-red-500">*</span>
+                                </label>
+                                <div className={`relative border-2 border-dashed rounded-xl p-6 text-center transition-all cursor-pointer ${
+                                    files.passportPhoto 
+                                        ? 'border-emerald-300 bg-emerald-50/40' 
+                                        : 'border-slate-200 hover:border-blue-400 bg-slate-50/50'
+                                }`}>
                                     <input
                                         type="file"
                                         accept=".jpg,.jpeg,.png,.pdf"
@@ -224,36 +269,39 @@ export const DocumentVerificationPage: React.FC = () => {
                                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                                     />
                                     {files.passportPhoto ? (
-                                        <div className="flex flex-col items-center gap-3">
-                                            <div className="w-12 h-12 bg-emerald-500/20 rounded-full flex items-center justify-center">
-                                                <CheckCircle className="w-6 h-6 text-emerald-400" />
-                                            </div>
-                                            <span className="text-emerald-400 font-medium">{files.passportPhoto.name}</span>
+                                        <div className="flex items-center justify-center gap-2 text-emerald-700 text-xs font-semibold">
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                            <span>{files.passportPhoto.name}</span>
                                         </div>
                                     ) : (
-                                        <div className="flex flex-col items-center gap-3">
-                                            <div className="w-14 h-14 bg-slate-800 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
-                                                <UploadCloud className="w-7 h-7 text-indigo-400" />
-                                            </div>
-                                            <span className="text-slate-400 font-medium">Click to browse or drag & drop</span>
+                                        <div className="flex flex-col items-center gap-1.5 text-xs text-slate-500">
+                                            <UploadCloud className="w-6 h-6 text-slate-400" />
+                                            <span className="font-medium text-slate-700">Click or drag file here</span>
+                                            <span className="text-[11px] text-slate-400">Clear frontal face portrait</span>
                                         </div>
                                     )}
                                 </div>
                             </div>
                         </div>
 
-                        <div className="pt-4">
-                            <button
-                                type="submit"
-                                disabled={submitting || !files.aadhar || !files.marksheet || !files.passportPhoto}
-                                className={`w-full py-4 px-6 rounded-xl font-bold text-lg transition-all duration-300 transform active:scale-[0.98] ${submitting || !files.aadhar || !files.marksheet || !files.passportPhoto
-                                        ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
-                                        : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-[0_0_20px_rgba(79,70,229,0.4)] hover:shadow-[0_0_25px_rgba(79,70,229,0.6)]'
-                                    }`}
-                            >
-                                {submitting ? 'Uploading Documents securely...' : 'Submit Documents'}
-                            </button>
-                        </div>
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            disabled={submitting || !files.aadhar || !files.marksheet || !files.passportPhoto}
+                            className="w-full py-2.5 text-sm flex items-center justify-center gap-2 mt-6"
+                        >
+                            {submitting ? (
+                                <>
+                                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                    <span>Uploading documents...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <span>Submit documents for verification</span>
+                                    <ArrowRight className="w-4 h-4" />
+                                </>
+                            )}
+                        </Button>
                     </form>
                 </div>
             </div>

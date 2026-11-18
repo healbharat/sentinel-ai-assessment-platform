@@ -1,39 +1,54 @@
 import React from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { Button } from '../components/ui/Button';
 
 export const FinishScreen: React.FC = () => {
     const navigate = useNavigate();
 
     return (
-        <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-            <div className="bg-white p-10 rounded-2xl shadow-xl text-center max-w-lg w-full">
-                <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
-                    <ShieldCheck className="w-10 h-10 text-green-600" />
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+            <div className="bg-white p-8 md:p-10 rounded-2xl border border-slate-200 shadow-sm text-center max-w-lg w-full">
+                <div className="w-16 h-16 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-center mx-auto mb-6 text-emerald-600">
+                    <ShieldCheck className="w-9 h-9" />
                 </div>
-                <h2 className="text-3xl font-bold text-gray-900 mb-4">Assessment Complete</h2>
-                <p className="text-gray-600 mb-8">
-                    Your responses have been securely submitted. The AI is currently analyzing your code quality and proctoring logs.
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-3">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Assessment completed
+                </span>
+                <h2 className="text-2xl font-bold text-slate-900 mb-3">Submission received</h2>
+                <p className="text-sm text-slate-600 mb-6 leading-relaxed">
+                    Your responses and proctoring telemetry have been securely recorded. The evaluation report is being generated and queued for administrator review.
                 </p>
-                <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 mb-8 text-left">
-                    <p className="text-sm text-gray-500 font-semibold uppercase tracking-wide mb-2">Next Steps</p>
-                    <ul className="text-sm text-gray-700 space-y-2">
-                        <li>• Report generation (approx. 2 min)</li>
-                        <li>• HR Review of Integrity Score</li>
-                        <li>• Final decision notification via email</li>
+
+                <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 mb-6 text-left">
+                    <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Next steps</p>
+                    <ul className="text-xs text-slate-700 space-y-2.5">
+                        <li className="flex items-center gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                            <span>Automated code scoring & AI metrics compilation</span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-teal-600"></span>
+                            <span>Integrity audit log verification by host organization</span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                            <span>Final status notification delivered to your registered email</span>
+                        </li>
                     </ul>
                 </div>
-                <button
+
+                <Button
+                    variant="primary"
                     onClick={() => {
-                        window.close(); // For popups
-                        // Fallback if not popup
+                        window.close();
                         navigate('/');
-                        window.location.href = "about:blank"; // Force "Exit" feel
                     }}
-                    className="w-full py-3 bg-indigo-600 text-white rounded-lg font-semibold hover:bg-indigo-700 transition-colors"
+                    className="w-full flex items-center justify-center gap-2"
                 >
-                    Exit Test
-                </button>
+                    <span>Exit assessment</span>
+                    <ArrowRight className="w-4 h-4" />
+                </Button>
             </div>
         </div>
     );

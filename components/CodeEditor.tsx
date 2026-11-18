@@ -22,7 +22,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ initialCode, language, o
     const overlayRef = useRef<HTMLPreElement>(null);
 
     useEffect(() => {
-        setCode(initialCode);
+        // Only update if initialCode changes significantly (e.g., switching questions)
+        // to avoid cursor jumping during normal typing.
+        if (initialCode !== code && !code.includes(initialCode) && !initialCode.includes(code)) {
+            setCode(initialCode);
+        }
     }, [initialCode]);
 
     const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -101,7 +105,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ initialCode, language, o
                         size="sm"
                         variant="ghost"
                         className="h-7 text-xs text-gray-300 hover:text-white hover:bg-white/10"
-                        onClick={() => setCode(initialCode)}
+                        onClick={() => {
+                            setCode(initialCode);
+                            onChange(initialCode);
+                        }}
                     >
                         <RotateCcw className="w-3 h-3 mr-1" /> Reset
                     </Button>
@@ -119,14 +126,16 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ initialCode, language, o
             {/* Editor Area */}
             <div className="flex-1 relative min-h-0 flex text-sm font-mono leading-6">
                 {/* Line Numbers */}
-                <div className="bg-[#1e1e1e] text-gray-600 px-3 py-4 text-right select-none border-r border-[#333]">
-                    {lineNumbers.map(n => (
-                        <div key={n} className="leading-6">{n}</div>
-                    ))}
+                <div className="bg-[#1e1e1e] text-gray-600 px-3 py-4 text-right select-none border-r border-[#333] overflow-hidden">
+                    <div className="transform" style={{ transform: `translateY(-${textareaRef.current?.scrollTop || 0}px)` }}>
+                        {lineNumbers.map(n => (
+                            <div key={n} className="leading-6">{n}</div>
+                        ))}
+                    </div>
                 </div>
 
                 {/* Code Container */}
-                <div className="relative flex-1 bg-[#1e1e1e]">
+                <div className="relative flex-1 bg-[#1e1e1e] overflow-hidden">
                     {/* Syntax Highlight Overlay */}
                     <pre
                         ref={overlayRef}
@@ -141,7 +150,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ initialCode, language, o
                         onChange={handleChange}
                         onScroll={handleScroll}
                         spellCheck={false}
-                        className="absolute inset-0 w-full h-full p-4 bg-transparent text-transparent caret-white outline-none resize-none overflow-auto font-mono leading-6 z-10 selection:bg-blue-500/30"
+                        wrap="off"
+                        className="absolute inset-0 w-full h-full p-4 bg-transparent text-transparent caret-white outline-none resize-none overflow-auto font-mono leading-6 z-10 selection:bg-blue-500/30 whitespace-pre"
                     />
                 </div>
             </div>

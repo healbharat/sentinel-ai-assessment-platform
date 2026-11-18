@@ -18,19 +18,6 @@ export const analyzeBehavior = (currentCheatScore: number): { scoreDelta: number
     };
   }
 
-  // Very Rare: Multiple Faces
-  if (random > 0.998 && random <= 0.999) {
-    return {
-      scoreDelta: 10,
-      event: {
-        id: Math.random().toString(),
-        timestamp: new Date(),
-        type: 'MULTIPLE_FACES',
-        severity: 'high',
-      }
-    };
-  }
-
   // Occasional: Looking Away - Only if very prolonged (simulated by rarity)
   if (random > 0.996 && random <= 0.998) {
     return {

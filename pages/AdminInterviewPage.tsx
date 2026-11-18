@@ -1,13 +1,30 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../services/db';
-import { InterviewSession, InterviewSlot } from '../types';
+import { InterviewSession, InterviewSlot, UserRole, InterviewAccess } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { HEAL_BHARAT_ORG_ID } from '../services/migrationService';
 import { Button } from '../components/ui/Button';
-import { Calendar, Clock, Plus, Trash2, Link as LinkIcon, Users, CheckCircle, FileDown, ChevronDown, ChevronUp, UserPlus, RefreshCw } from 'lucide-react';
+import { 
+    Calendar, 
+    Clock, 
+    Plus, 
+    Trash2, 
+    Link as LinkIcon, 
+    Users, 
+    CheckCircle, 
+    FileDown, 
+    ChevronDown, 
+    ChevronUp, 
+    UserPlus, 
+    RefreshCw,
+    X,
+    Video
+} from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { InterviewAccess } from '../types';
 
 export const AdminInterviewPage: React.FC = () => {
+    const { user } = useAuth();
     const [sessions, setSessions] = useState<InterviewSession[]>([]);
     const [showModal, setShowModal] = useState(false);
     const [isSyncing, setIsSyncing] = useState(false);
@@ -15,7 +32,7 @@ export const AdminInterviewPage: React.FC = () => {
     const [activeTab, setActiveTab] = useState<'All' | 'Selected' | 'Rejected'>('All');
 
     // HR Modal State
-    const [showHrModal, setShowHrModal] = useState<string | null>(null); // sessionId
+    const [showHrModal, setShowHrModal] = useState<string | null>(null);
     const [hrName, setHrName] = useState('');
     const [hrEmail, setHrEmail] = useState('');
     const [hrPin, setHrPin] = useState('');
@@ -30,12 +47,14 @@ export const AdminInterviewPage: React.FC = () => {
     const [isSaving, setIsSaving] = useState(false);
 
     useEffect(() => {
-        const unsub = db.subscribeToInterviewSessions(setSessions);
+        const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
+        const orgId = user?.organizationId;
+        const unsub = db.subscribeToInterviewSessions(setSessions, orgId, isSuperAdmin);
         return () => unsub();
-    }, []);
+    }, [user]);
 
     const handleSyncSelected = async () => {
-        if (!window.confirm("This will scan all sessions and ensure all 'Selected' candidates are added to the Onboarding list. Continue?")) return;
+        if (!window.confirm("Scan all sessions and ensure all 'Selected' candidates are synced into Onboarding?")) return;
 
         setIsSyncing(true);
         try {
@@ -46,7 +65,6 @@ export const AdminInterviewPage: React.FC = () => {
                     if (!slot.bookedBy) continue;
                     const studentId = slot.bookedBy.email.toLowerCase().replace(/[^a-z0-9]/g, '_');
 
-                    // Check if exists
                     const existing = await db.getSelectedStudent(studentId);
                     if (!existing) {
                         await db.addSelectedStudent({
@@ -62,7 +80,7 @@ export const AdminInterviewPage: React.FC = () => {
                     }
                 }
             }
-            alert(`Sync Complete! Added ${count} missing candidates to Onboarding.`);
+            alert(`Sync complete: Added ${count} candidates to onboarding.`);
         } catch (error) {
             console.error(error);
             alert("Error syncing candidates.");
@@ -74,10 +92,8 @@ export const AdminInterviewPage: React.FC = () => {
     const generateSlots = () => {
         const slots: InterviewSlot[] = [];
         const startParts = startTime.split(':').map(Number);
-
         let currentMinutes = startParts[0] * 60 + startParts[1];
 
-        // Auto generation based on student count
         for (let i = 0; i < studentCount; i++) {
             const startH = Math.floor(currentMinutes / 60);
             const startM = currentMinutes % 60;
@@ -104,6 +120,7 @@ export const AdminInterviewPage: React.FC = () => {
 
         try {
             const slots = generateSlots();
+            const tenantOrgId = user?.organizationId || HEAL_BHARAT_ORG_ID;
 
             const session: InterviewSession = {
                 id: `sess-${Date.now()}`,
@@ -115,15 +132,16 @@ export const AdminInterviewPage: React.FC = () => {
                 totalSlots: slots.length,
                 meetLink,
                 slots,
-                createdAt: new Date().toISOString()
+                createdAt: new Date().toISOString(),
+                organizationId: tenantOrgId
             };
 
             await db.addInterviewSession(session);
             setShowModal(false);
-            alert("Interview Session Created Successfully!");
+            alert("Interview session created successfully!");
         } catch (error) {
             console.error(error);
-            alert("Error creating session");
+            alert("Error creating session.");
         } finally {
             setIsSaving(false);
         }
@@ -144,26 +162,18 @@ export const AdminInterviewPage: React.FC = () => {
         };
 
         await db.createInterviewAccess(newAccess);
-
         setShowHrModal(null);
         setHrName('');
         setHrEmail('');
         setHrPin('');
 
         const link = `${window.location.origin}/interviewer-login/${accessId}`;
-
-        if (window.confirm(`HR Access Created!\n\nLink: ${link}\nPIN: ${hrPin}\n\nClick OK to copy this link to your clipboard.`)) {
-            navigator.clipboard.writeText(link).then(() => {
-                alert("Link copied to clipboard!");
-            }).catch(err => {
-                console.error('Failed to copy: ', err);
-                alert("Failed to copy automatically. Please manually copy the link from the previous popup (or generate again).");
-            });
-        }
+        navigator.clipboard.writeText(link);
+        alert(`HR Evaluator Access Created!\nLink copied to clipboard:\n${link}\nPIN: ${hrPin}`);
     };
 
     const handleDeleteSession = async (sessionId: string) => {
-        if (window.confirm("Are you sure you want to delete this interview session? The booking link will expire immediately.")) {
+        if (window.confirm("Are you sure you want to delete this interview session?")) {
             await db.deleteInterviewSession(sessionId);
         }
     };
@@ -179,13 +189,9 @@ export const AdminInterviewPage: React.FC = () => {
             return s;
         });
 
-        // Update Session
         await db.updateInterviewSession(session.id, { slots: updatedSlots });
 
-        // Sync with Selected Students Collection
-        // Use normalized email as ID
         const studentId = slot.bookedBy.email.toLowerCase().replace(/[^a-z0-9]/g, '_');
-
         if (status === 'Selected') {
             await db.addSelectedStudent({
                 id: studentId,
@@ -197,7 +203,6 @@ export const AdminInterviewPage: React.FC = () => {
                 documents: {}
             });
         } else if (status === 'Rejected') {
-            // Delete if exists
             await db.deleteSelectedStudent(studentId);
         }
     };
@@ -206,13 +211,12 @@ export const AdminInterviewPage: React.FC = () => {
         const doc = new jsPDF();
         const title = filterStatus ? `${filterStatus} Candidates` : 'Interview Schedule';
 
-        doc.setFontSize(18);
+        doc.setFontSize(16);
         doc.text(`${title} - ${session.title}`, 14, 20);
         doc.setFontSize(10);
         doc.text(`Date: ${session.date} | Time: ${session.startTime} - ${session.endTime}`, 14, 28);
 
         const tableColumn = ["Candidate Name", "Email", "Time Slot", "Status"];
-
         let candidates = session.slots.filter(s => s.isBooked && s.bookedBy);
         if (filterStatus) {
             candidates = candidates.filter(s => s.bookedBy?.status === filterStatus);
@@ -230,204 +234,189 @@ export const AdminInterviewPage: React.FC = () => {
             body: tableRows,
             startY: 35,
             theme: 'grid',
-            headStyles: { fillColor: filterStatus === 'Selected' ? [22, 163, 74] : filterStatus === 'Rejected' ? [220, 38, 38] : [79, 70, 229] },
+            headStyles: { fillColor: filterStatus === 'Selected' ? [22, 163, 74] : filterStatus === 'Rejected' ? [220, 38, 38] : [37, 99, 235] },
         });
 
         doc.save(`${title.toLowerCase().replace(' ', '_')}_${session.date}.pdf`);
     };
 
     return (
-        <div className="p-8 max-w-7xl mx-auto space-y-8">
-            <header className="flex justify-between items-center">
+        <div className="p-8 max-w-7xl mx-auto space-y-6 font-sans bg-slate-50 min-h-full text-slate-900">
+            <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">Interview Scheduling</h1>
-                    <p className="text-gray-500">Manage interview slots and availability</p>
+                    <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                        <Calendar className="w-5 h-5 text-blue-600" />
+                        Interview Scheduling & HR Slots
+                    </h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                        Manage time slots, candidate bookings, and evaluator PINs
+                    </p>
                 </div>
-                <div className="flex gap-3">
-                    <Button onClick={handleSyncSelected} variant="secondary" disabled={isSyncing}>
-                        <RefreshCw className={`w-4 h-4 mr-2 ${isSyncing ? 'animate-spin' : ''}`} />
-                        {isSyncing ? 'Syncing...' : 'Sync Candidates'}
+                <div className="flex items-center gap-2.5">
+                    <Button onClick={handleSyncSelected} variant="secondary" size="sm" disabled={isSyncing} className="text-xs">
+                        <RefreshCw className={`w-3.5 h-3.5 mr-1 text-slate-500 ${isSyncing ? 'animate-spin' : ''}`} />
+                        {isSyncing ? 'Syncing...' : 'Sync to Onboarding'}
                     </Button>
-                    <Button onClick={() => setShowModal(true)} className="shadow-lg shadow-indigo-500/20">
-                        <Plus className="w-5 h-5 mr-2" /> Create Session
+                    <Button onClick={() => setShowModal(true)} variant="primary" size="sm" className="text-xs">
+                        <Plus className="w-3.5 h-3.5 mr-1" /> New Session
                     </Button>
                 </div>
             </header>
 
-            <div className="grid grid-cols-1 gap-6">
+            <div className="space-y-4">
                 {sessions.length === 0 ? (
-                    <div className="text-center py-20 bg-white rounded-2xl border border-dashed border-gray-300">
-                        <Calendar className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                        <h3 className="text-lg font-medium text-gray-900">No Interview Sessions</h3>
-                        <p className="text-gray-500 mb-6">Create a new session to start scheduling interviews.</p>
-                        <Button onClick={() => setShowModal(true)}>Create First Session</Button>
+                    <div className="text-center py-16 bg-white rounded-2xl border border-dashed border-slate-300">
+                        <Calendar className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <h3 className="font-semibold text-slate-800 text-sm">No interview sessions</h3>
+                        <p className="text-xs text-slate-400 mt-0.5 mb-4">Create a session to generate booking slots for candidates.</p>
+                        <Button onClick={() => setShowModal(true)} size="sm" variant="primary" className="text-xs">
+                            Create First Session
+                        </Button>
                     </div>
                 ) : (
                     sessions.map(session => (
-                        <div key={session.id} className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col gap-6 animate-slide-up transition-all">
-                            {/* Session Header */}
-                            <div className="flex justify-between items-start">
+                        <div key={session.id} className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div>
-                                    <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                                         {session.title}
-                                        {new Date(session.date) < new Date() && <span className="text-xs bg-gray-100 text-gray-500 px-2 py-1 rounded">Past</span>}
                                     </h3>
-                                    <div className="flex items-center gap-4 text-sm text-gray-500 mt-2">
-                                        <span className="flex items-center gap-1"><Calendar className="w-4 h-4" /> {new Date(session.date).toLocaleDateString()}</span>
-                                        <span className="flex items-center gap-1"><Clock className="w-4 h-4" /> {session.startTime} - {session.endTime}</span>
-                                        <span className="flex items-center gap-1"><Users className="w-4 h-4" /> {session.slots.filter(s => s.isBooked).length} / {session.totalSlots} Booked</span>
+                                    <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
+                                        <span className="flex items-center gap-1">
+                                            <Calendar className="w-3.5 h-3.5" /> {session.date}
+                                        </span>
+                                        <span>•</span>
+                                        <span className="flex items-center gap-1">
+                                            <Clock className="w-3.5 h-3.5" /> {session.startTime} - {session.endTime}
+                                        </span>
+                                        <span>•</span>
+                                        <span className="flex items-center gap-1">
+                                            <Users className="w-3.5 h-3.5" /> {session.slots.filter(s => s.isBooked).length} of {session.totalSlots} booked
+                                        </span>
                                     </div>
                                 </div>
-                                <div className="flex gap-2">
-                                    <Button variant="outline" size="sm" onClick={() => downloadPDF(session)} className="text-red-600 border-red-100 hover:bg-red-50">
-                                        <FileDown className="w-4 h-4 mr-2" /> Schedule PDF
-                                    </Button>
+
+                                <div className="flex items-center gap-2">
                                     <button
                                         onClick={() => {
                                             navigator.clipboard.writeText(`${window.location.origin}/book-interview/${session.id}`);
-                                            alert("Booking Link Copied!");
+                                            alert("Candidate booking link copied!");
                                         }}
-                                        className="p-2 text-indigo-600 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition-colors"
+                                        className="px-2.5 py-1 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded text-xs font-semibold flex items-center gap-1"
                                         title="Copy Booking Link"
                                     >
-                                        <LinkIcon className="w-5 h-5" />
+                                        <LinkIcon className="w-3.5 h-3.5 text-slate-500" />
+                                        <span>Candidate Link</span>
                                     </button>
-                                    <button
-                                        onClick={() => setExpandedSessionId(expandedSessionId === session.id ? null : session.id)}
-                                        className="p-2 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors"
-                                    >
-                                        {expandedSessionId === session.id ? <ChevronUp /> : <ChevronDown />}
-                                    </button>
+
                                     <button
                                         onClick={() => setShowHrModal(session.id)}
-                                        className="p-2 text-indigo-500 hover:bg-indigo-50 rounded-lg transition-colors"
-                                        title="Assign HR"
+                                        className="px-2.5 py-1 text-blue-700 bg-blue-50 hover:bg-blue-100 rounded text-xs font-semibold flex items-center gap-1"
+                                        title="Assign HR Evaluator"
                                     >
-                                        <UserPlus className="w-5 h-5" />
+                                        <UserPlus className="w-3.5 h-3.5" />
+                                        <span>Assign HR</span>
                                     </button>
+
+                                    <Button variant="secondary" size="sm" onClick={() => downloadPDF(session)} className="text-xs">
+                                        <FileDown className="w-3.5 h-3.5 mr-1 text-slate-500" /> PDF
+                                    </Button>
+
+                                    <button
+                                        onClick={() => setExpandedSessionId(expandedSessionId === session.id ? null : session.id)}
+                                        className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+                                    >
+                                        {expandedSessionId === session.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                                    </button>
+
                                     <button
                                         onClick={() => handleDeleteSession(session.id)}
-                                        className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
                                         title="Delete Session"
                                     >
-                                        <Trash2 className="w-5 h-5" />
+                                        <Trash2 className="w-4 h-4" />
                                     </button>
                                 </div>
                             </div>
 
-                            {/* Collapsible Section: Selection Management */}
+                            {/* Collapsible Slots Drawer */}
                             {expandedSessionId === session.id && (
-                                <div className="border-t border-gray-100 pt-6 animate-fade-in">
-                                    <div className="flex justify-between items-center mb-6">
-                                        <div className="flex gap-4 border-b border-gray-200">
-                                            {['All', 'Selected', 'Rejected'].map(tab => (
-                                                <button
-                                                    key={tab}
-                                                    onClick={() => setActiveTab(tab as any)}
-                                                    className={`pb-2 px-1 text-sm font-medium transition-colors relative ${activeTab === tab ? 'text-indigo-600' : 'text-gray-500 hover:text-gray-700'}`}
-                                                >
-                                                    {tab} Candidates
-                                                    {activeTab === tab && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 rounded-full" />}
-                                                </button>
-                                            ))}
-                                        </div>
-                                        {activeTab !== 'All' && (
-                                            <Button variant="secondary" size="sm" onClick={() => downloadPDF(session, activeTab as any)}>
-                                                <FileDown className="w-4 h-4 mr-2" /> Download {activeTab} List
-                                            </Button>
-                                        )}
+                                <div className="pt-4 border-t border-slate-100 space-y-3">
+                                    <div className="flex gap-2">
+                                        {['All', 'Selected', 'Rejected'].map(tab => (
+                                            <button
+                                                key={tab}
+                                                onClick={() => setActiveTab(tab as any)}
+                                                className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
+                                                    activeTab === tab 
+                                                        ? 'bg-blue-600 text-white' 
+                                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                                }`}
+                                            >
+                                                {tab} Slots
+                                            </button>
+                                        ))}
                                     </div>
 
                                     <div className="overflow-x-auto">
-                                        <table className="w-full text-left text-sm">
-                                            <thead className="bg-gray-50 uppercase text-gray-500 text-xs font-semibold">
+                                        <table className="w-full text-left text-xs">
+                                            <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
                                                 <tr>
-                                                    <th className="px-4 py-3">Time Slot</th>
-                                                    <th className="px-4 py-3">Candidate</th>
-                                                    <th className="px-4 py-3">Status</th>
-                                                    <th className="px-4 py-3 text-right">Actions</th>
+                                                    <th className="px-4 py-2.5">Slot Time</th>
+                                                    <th className="px-4 py-2.5">Candidate</th>
+                                                    <th className="px-4 py-2.5">Status</th>
+                                                    <th className="px-4 py-2.5 text-right">Actions</th>
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y divide-gray-100">
+                                            <tbody className="divide-y divide-slate-100">
                                                 {session.slots
-                                                    .filter(s => s.isBooked)
-                                                    .filter(s => {
-                                                        if (activeTab === 'All') return true;
-                                                        return s.bookedBy?.status === activeTab;
-                                                    })
-                                                    .length === 0 ? (
-                                                    <tr><td colSpan={4} className="text-center py-8 text-gray-400">No candidates found in this category.</td></tr>
-                                                ) : (
-                                                    session.slots
-                                                        .filter(s => s.isBooked)
-                                                        .filter(s => {
-                                                            if (activeTab === 'All') return true;
-                                                            return s.bookedBy?.status === activeTab;
-                                                        })
-                                                        .map(slot => (
-                                                            <tr key={slot.id} className="hover:bg-gray-50">
-                                                                <td className="px-4 py-3 font-medium text-gray-900">{slot.timeLabel}</td>
-                                                                <td className="px-4 py-3">
-                                                                    <div className="font-semibold text-gray-900">{slot.bookedBy?.name}</div>
-                                                                    <div className="text-xs text-gray-500">{slot.bookedBy?.email}</div>
-                                                                </td>
-                                                                <td className="px-4 py-3">
-                                                                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold
-                                                                        ${slot.bookedBy?.status === 'Selected' ? 'bg-green-100 text-green-700' :
-                                                                            slot.bookedBy?.status === 'Rejected' ? 'bg-red-100 text-red-700' :
-                                                                                'bg-yellow-100 text-yellow-700'}`}>
-                                                                        {slot.bookedBy?.status || 'Pending'}
+                                                    .filter(s => activeTab === 'All' || s.bookedBy?.status === activeTab)
+                                                    .map(slot => (
+                                                        <tr key={slot.id} className="hover:bg-slate-50/70">
+                                                            <td className="px-4 py-2.5 font-mono text-slate-600">{slot.timeLabel}</td>
+                                                            <td className="px-4 py-2.5">
+                                                                {slot.isBooked && slot.bookedBy ? (
+                                                                    <div>
+                                                                        <span className="font-semibold text-slate-900 block">{slot.bookedBy.name}</span>
+                                                                        <span className="text-[11px] text-slate-400">{slot.bookedBy.email}</span>
+                                                                    </div>
+                                                                ) : (
+                                                                    <span className="text-slate-400 italic">Available</span>
+                                                                )}
+                                                            </td>
+                                                            <td className="px-4 py-2.5">
+                                                                {slot.bookedBy?.status ? (
+                                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                                                        slot.bookedBy.status === 'Selected' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                                                                    }`}>
+                                                                        {slot.bookedBy.status}
                                                                     </span>
-                                                                </td>
-                                                                <td className="px-4 py-3 text-right">
-                                                                    <div className="flex justify-end gap-2">
+                                                                ) : (
+                                                                    <span className="text-slate-400">Pending</span>
+                                                                )}
+                                                            </td>
+                                                            <td className="px-4 py-2.5 text-right">
+                                                                {slot.isBooked && (
+                                                                    <div className="flex items-center justify-end gap-1.5">
                                                                         <button
                                                                             onClick={() => handleStatusUpdate(session, slot.id, 'Selected')}
-                                                                            className="px-3 py-1 bg-green-50 text-green-700 hover:bg-green-100 rounded border border-green-200 text-xs font-semibold transition-colors"
+                                                                            className="px-2 py-0.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded text-[11px] font-semibold"
                                                                         >
                                                                             Select
                                                                         </button>
                                                                         <button
                                                                             onClick={() => handleStatusUpdate(session, slot.id, 'Rejected')}
-                                                                            className="px-3 py-1 bg-red-50 text-red-700 hover:bg-red-100 rounded border border-red-200 text-xs font-semibold transition-colors"
+                                                                            className="px-2 py-0.5 text-red-700 bg-red-50 hover:bg-red-100 rounded text-[11px] font-semibold"
                                                                         >
                                                                             Reject
                                                                         </button>
                                                                     </div>
-                                                                </td>
-                                                            </tr>
-                                                        ))
-                                                )}
+                                                                )}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
                                             </tbody>
                                         </table>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Slot Grid Preview (Compact) */}
-                            {expandedSessionId !== session.id && (
-                                <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                                    <h4 className="text-sm font-semibold text-gray-700 mb-3 flex justify-between">
-                                        <span>Slots Overview</span>
-                                        <span className="text-xs text-gray-400 font-normal">Click arrow to manage selection</span>
-                                    </h4>
-                                    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2 max-h-24 overflow-hidden relative fade-bottom">
-                                        {session.slots.map(slot => (
-                                            <div
-                                                key={slot.id}
-                                                className={`
-                                                    text-xs p-2 rounded border text-center relative
-                                                    ${slot.isBooked
-                                                        ? (slot.bookedBy?.status === 'Selected' ? 'bg-green-100 border-green-200 text-green-800' :
-                                                            slot.bookedBy?.status === 'Rejected' ? 'bg-red-50 border-red-200 text-red-800' :
-                                                                'bg-indigo-100 border-indigo-200 text-indigo-700')
-                                                        : 'bg-white border-gray-200 text-gray-400'}
-                                                `}
-                                            >
-                                                {slot.timeLabel}
-                                            </div>
-                                        ))}
-                                        <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-gray-50 to-transparent pointer-events-none" />
                                     </div>
                                 </div>
                             )}
@@ -436,86 +425,96 @@ export const AdminInterviewPage: React.FC = () => {
                 )}
             </div>
 
-            {/* Modal */}
+            {/* Create Session Modal */}
             {showModal && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-8 animate-slide-up">
-                        <div className="flex justify-between items-center mb-6">
-                            <h2 className="text-2xl font-bold text-gray-900">New Interview Session</h2>
-                            <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600"><Plus className="w-6 h-6 rotate-45" /></button>
+                <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-xl max-w-md w-full border border-slate-200 p-6 space-y-4">
+                        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                            <h3 className="font-bold text-slate-900 text-base">Create Interview Session</h3>
+                            <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600">
+                                <X className="w-5 h-5" />
+                            </button>
                         </div>
 
-                        <form onSubmit={handleCreateSession} className="space-y-4">
+                        <form onSubmit={handleCreateSession} className="space-y-3.5 text-xs">
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
+                                <label className="block font-semibold text-slate-700 mb-1">Session Date</label>
                                 <input
-                                    type="date"
                                     required
+                                    type="date"
                                     value={date}
                                     onChange={e => setDate(e.target.value)}
-                                    className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                                 />
                             </div>
-                            <div className="grid grid-cols-2 gap-4">
+
+                            <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Start Time</label>
+                                    <label className="block font-semibold text-slate-700 mb-1">Start Time</label>
                                     <input
-                                        type="time"
                                         required
+                                        type="time"
                                         value={startTime}
                                         onChange={e => setStartTime(e.target.value)}
-                                        className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">End Time (Range only)</label>
+                                    <label className="block font-semibold text-slate-700 mb-1">End Time</label>
                                     <input
-                                        type="time"
                                         required
+                                        type="time"
                                         value={endTime}
                                         onChange={e => setEndTime(e.target.value)}
-                                        className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
                                     />
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Slot Duration (Min)</label>
+                                    <label className="block font-semibold text-slate-700 mb-1">Duration per Slot (mins)</label>
                                     <input
+                                        required
                                         type="number"
                                         value={slotDuration}
                                         onChange={e => setSlotDuration(Number(e.target.value))}
-                                        className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Total Students</label>
+                                    <label className="block font-semibold text-slate-700 mb-1">Expected Candidates</label>
                                     <input
-                                        type="number"
                                         required
+                                        type="number"
                                         value={studentCount}
                                         onChange={e => setStudentCount(Number(e.target.value))}
-                                        className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
                                     />
                                 </div>
                             </div>
 
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Google Meet Link</label>
+                                <label className="block font-semibold text-slate-700 mb-1">Google Meet / Video Link</label>
                                 <input
-                                    type="url"
                                     required
+                                    type="url"
                                     value={meetLink}
                                     onChange={e => setMeetLink(e.target.value)}
-                                    placeholder="https://meet.google.com/..."
-                                    className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
                                 />
                             </div>
 
-                            <div className="pt-4">
-                                <Button type="submit" disabled={isSaving} className="w-full py-3 shadow-lg shadow-indigo-500/20">
-                                    {isSaving ? 'Generating Slots...' : 'Create & Generate Slots'}
+                            <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowModal(false)}
+                                    className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-xs"
+                                >
+                                    Cancel
+                                </button>
+                                <Button type="submit" variant="primary" size="sm" disabled={isSaving} className="text-xs">
+                                    {isSaving ? 'Generating...' : 'Create Session'}
                                 </Button>
                             </div>
                         </form>
@@ -523,54 +522,63 @@ export const AdminInterviewPage: React.FC = () => {
                 </div>
             )}
 
-            {/* HR Assignment Modal */}
+            {/* Assign HR Modal */}
             {showHrModal && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-8 animate-slide-up">
-                        <div className="flex justify-between items-center mb-6">
-                            <h2 className="text-2xl font-bold text-gray-900">Assign HR</h2>
-                            <button onClick={() => setShowHrModal(null)} className="text-gray-400 hover:text-gray-600"><Plus className="w-6 h-6 rotate-45" /></button>
+                <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-xl max-w-md w-full border border-slate-200 p-6 space-y-4">
+                        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                            <h3 className="font-bold text-slate-900 text-base">Assign HR Evaluator</h3>
+                            <button onClick={() => setShowHrModal(null)} className="text-slate-400 hover:text-slate-600">
+                                <X className="w-5 h-5" />
+                            </button>
                         </div>
 
-                        <form onSubmit={handleAssignHr} className="space-y-4">
+                        <form onSubmit={handleAssignHr} className="space-y-3.5 text-xs">
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">HR Name</label>
+                                <label className="block font-semibold text-slate-700 mb-1">Evaluator Full Name</label>
                                 <input
                                     required
+                                    type="text"
                                     value={hrName}
                                     onChange={e => setHrName(e.target.value)}
-                                    className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                                    placeholder="Jane Doe"
+                                    placeholder="e.g. Ramesh Kumar"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                                 />
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">HR Email</label>
+                                <label className="block font-semibold text-slate-700 mb-1">Evaluator Email</label>
                                 <input
-                                    type="email"
                                     required
+                                    type="email"
                                     value={hrEmail}
                                     onChange={e => setHrEmail(e.target.value)}
-                                    className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                                    placeholder="jane@company.com"
+                                    placeholder="evaluator@company.com"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                                 />
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">4-Digit Access PIN</label>
+                                <label className="block font-semibold text-slate-700 mb-1">Access PIN (Numeric)</label>
                                 <input
-                                    type="text"
-                                    maxLength={4}
-                                    pattern="\d{4}"
                                     required
+                                    type="text"
+                                    maxLength={6}
                                     value={hrPin}
-                                    onChange={e => setHrPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                                    className="w-full p-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none tracking-widest text-center text-xl"
-                                    placeholder="0000"
+                                    onChange={e => setHrPin(e.target.value)}
+                                    placeholder="e.g. 1234"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
                                 />
                             </div>
 
-                            <div className="pt-4">
-                                <Button type="submit" className="w-full py-3 shadow-lg shadow-indigo-500/20">
-                                    Generate Access Link
+                            <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowHrModal(null)}
+                                    className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-xs"
+                                >
+                                    Cancel
+                                </button>
+                                <Button type="submit" variant="primary" size="sm" className="text-xs">
+                                    Generate Evaluator Link
                                 </Button>
                             </div>
                         </form>

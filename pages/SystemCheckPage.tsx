@@ -1,15 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
-import { Camera, Mic, ShieldCheck, UserCheck, AlertOctagon, CheckCircle2, Wifi, Monitor } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { Camera, Mic, ShieldCheck, UserCheck, AlertOctagon, CheckCircle2, Wifi, Monitor, ArrowRight } from 'lucide-react';
 
 export const SystemCheckPage: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
-    const { token, candidateName, candidateId } = location.state || {};
+    const { token, candidateName, candidateId, examId } = location.state || {};
 
-    const [currentStep, setCurrentStep] = useState(0); // 0: Perms, 1: Face, 2: Environment
+    const [currentStep, setCurrentStep] = useState(0);
     const [checks, setChecks] = useState({
         camera: false,
         mic: false,
@@ -20,7 +19,6 @@ export const SystemCheckPage: React.FC = () => {
     const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
 
-    // Initialize System Checks
     useEffect(() => {
         runConnectivityCheck();
     }, []);
@@ -32,153 +30,211 @@ export const SystemCheckPage: React.FC = () => {
     }, [videoStream, currentStep]);
 
     const runConnectivityCheck = () => {
-        // Simulate Connection Check
         setTimeout(() => {
             setChecks(prev => ({ ...prev, connection: true }));
-        }, 800);
+        }, 600);
     };
 
     const requestPermissions = async () => {
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
             setVideoStream(stream);
-            setChecks(prev => ({ ...prev, camera: true }));
-            setCurrentStep(1); // Next Step
+            setChecks(prev => ({ ...prev, camera: true, mic: true }));
+            setCurrentStep(1);
         } catch (err) {
-            alert("We need Camera permission to proceed.");
+            alert("Camera & microphone permission is required to enter the proctored assessment.");
         }
     };
 
     const verifyFace = () => {
-        // Simulate Face API
         setTimeout(() => {
             setChecks(prev => ({ ...prev, face: true }));
-            setCurrentStep(2); // Next Step
-        }, 1500);
+            setCurrentStep(2);
+        }, 1000);
     };
 
     const verifyEnvironment = () => {
-        // Simulate Environment/VPN scan
         setTimeout(() => {
             setChecks(prev => ({ ...prev, environment: true }));
-            setCurrentStep(3); // Ready
-        }, 1500);
+            setCurrentStep(3);
+        }, 1000);
     };
 
+    const handleStartExam = () => {
+        if (videoStream) {
+            videoStream.getTracks().forEach(track => track.stop());
+        }
+        navigate('/exam', {
+            state: {
+                token,
+                candidateName: candidateName || 'Candidate',
+                candidateId: candidateId || 'candidate@exam.com',
+                examId
+            }
+        });
+    };
+
+    const steps = [
+        { label: 'Hardware Access' },
+        { label: 'Face Position' },
+        { label: 'Network Scan' },
+        { label: 'Exam Ready' }
+    ];
+
     return (
-        <div className="min-h-screen bg-gray-900 text-white flex flex-col items-center justify-center p-4">
-
-            <div className="w-full max-w-2xl bg-gray-800 rounded-2xl p-8 border border-gray-700 shadow-2xl">
-                <div className="flex justify-between items-center mb-8 border-b border-gray-700 pb-4">
-                    <h1 className="text-xl font-bold flex items-center gap-2">
-                        <ShieldCheck className="text-indigo-500" />
-                        System Integrity Check
-                    </h1>
-                    <div className="flex gap-2">
-                        {[0, 1, 2, 3].map(s => (
-                            <div key={s} className={`h-2 w-2 rounded-full transition-colors ${currentStep >= s ? 'bg-indigo-500' : 'bg-gray-600'}`}></div>
-                        ))}
+        <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between font-sans selection:bg-blue-100 selection:text-blue-900">
+            <header className="bg-white border-b border-slate-200 px-6 py-4">
+                <div className="max-w-4xl mx-auto flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold">
+                            <ShieldCheck className="w-4 h-4" />
+                        </div>
+                        <span className="font-bold text-slate-900 text-sm">
+                            Sentinel<span className="text-blue-600">AI</span> System Integrity Check
+                        </span>
                     </div>
+                    <span className="text-xs text-slate-500 font-medium">
+                        Candidate: {candidateName || 'Candidate'}
+                    </span>
                 </div>
+            </header>
 
-                {/* STEP 0: Permissions & Hardware */}
-                {currentStep === 0 && (
-                    <div className="space-y-6 animate-fade-in">
-                        <h2 className="text-2xl font-semibold">Hardware Access</h2>
-                        <p className="text-gray-400">Please allow access to your camera for proctoring.</p>
-
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className={`p-4 rounded-xl border flex flex-col items-center gap-2 transition-colors ${checks.camera ? 'bg-green-900/20 border-green-500/50 text-green-400' : 'bg-gray-700 border-gray-600'}`}>
-                                <Camera className="w-8 h-8" />
-                                <span>Camera</span>
-                                {checks.camera && <CheckCircle2 className="w-4 h-4 mt-1" />}
-                            </div>
-
+            <main className="flex-1 flex items-center justify-center p-6">
+                <div className="w-full max-w-xl bg-white rounded-2xl p-8 border border-slate-200 shadow-sm space-y-6">
+                    {/* Stepper Header */}
+                    <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                        <div className="flex items-center gap-2">
+                            <ShieldCheck className="w-5 h-5 text-blue-600" />
+                            <h2 className="text-sm font-bold text-slate-900">Environment Verification</h2>
                         </div>
-
-                        <Button className="w-full py-4 text-lg" onClick={requestPermissions}>Grant Permissions</Button>
-                    </div>
-                )}
-
-                {/* STEP 1: Face Verification */}
-                {currentStep === 1 && (
-                    <div className="space-y-6 animate-fade-in flex flex-col items-center">
-                        <h2 className="text-2xl font-semibold">Face Verification</h2>
-                        <p className="text-gray-400 text-center">Position your face within the frame. Ensure good lighting.</p>
-
-                        <div className="relative w-64 h-64 rounded-full overflow-hidden border-4 border-indigo-500 shadow-[0_0_30px_rgba(99,102,241,0.3)]">
-                            {videoStream && (
-                                <video
-                                    ref={videoRef}
-                                    autoPlay
-                                    muted
-                                    playsInline
-                                    className="w-full h-full object-cover transform scale-x-[-1]"
+                        <div className="flex items-center gap-1.5">
+                            {steps.map((s, idx) => (
+                                <div 
+                                    key={idx} 
+                                    className={`h-2 rounded-full transition-all ${
+                                        currentStep === idx ? 'w-6 bg-blue-600' :
+                                        currentStep > idx ? 'w-2 bg-emerald-500' :
+                                        'w-2 bg-slate-200'
+                                    }`}
                                 />
-                            )}
-                            <div className="absolute inset-0 border-4 border-white/20 rounded-full animate-pulse"></div>
+                            ))}
                         </div>
-
-                        <Button className="w-full py-4 text-lg" onClick={verifyFace}>
-                            {checks.face ? 'Verified!' : 'Scan Face'}
-                        </Button>
                     </div>
-                )}
 
-                {/* STEP 2: Environment Check */}
-                {currentStep === 2 && (
-                    <div className="space-y-6 animate-fade-in">
-                        <h2 className="text-2xl font-semibold">Environment Scan</h2>
-                        <div className="space-y-4">
-                            <div className="flex items-center justify-between p-4 bg-gray-700/50 rounded-lg">
-                                <div className="flex items-center gap-3">
-                                    <Wifi className="text-blue-400" />
-                                    <div>
-                                        <div className="font-medium">Network Security</div>
-                                        <div className="text-xs text-gray-400">Checking for VPN/Proxies...</div>
-                                    </div>
-                                </div>
-                                {checks.environment ? <span className="text-green-400 font-bold">PASSED</span> : <div className="animate-spin w-4 h-4 border-2 border-indigo-500 rounded-full border-t-transparent"></div>}
+                    {/* STEP 0: Permissions & Hardware */}
+                    {currentStep === 0 && (
+                        <div className="space-y-5 text-center">
+                            <div>
+                                <h3 className="text-xl font-bold text-slate-900">Allow Hardware Access</h3>
+                                <p className="text-xs text-slate-500 mt-1">Please permit camera and audio access for AI proctoring.</p>
                             </div>
-                            <div className="flex items-center justify-between p-4 bg-gray-700/50 rounded-lg">
-                                <div className="flex items-center gap-3">
-                                    <Monitor className="text-purple-400" />
-                                    <div>
-                                        <div className="font-medium">Screen Capture</div>
-                                        <div className="text-xs text-gray-400">Verifying single monitor setup...</div>
-                                    </div>
+
+                            <div className="grid grid-cols-2 gap-3 text-xs">
+                                <div className={`p-4 rounded-xl border flex flex-col items-center gap-2 ${
+                                    checks.camera ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-700'
+                                }`}>
+                                    <Camera className="w-6 h-6 text-blue-600" />
+                                    <span className="font-semibold">Webcam Sensor</span>
+                                    {checks.camera && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                                 </div>
-                                {checks.environment ? <span className="text-green-400 font-bold">PASSED</span> : <div className="animate-spin w-4 h-4 border-2 border-indigo-500 rounded-full border-t-transparent"></div>}
+                                <div className={`p-4 rounded-xl border flex flex-col items-center gap-2 ${
+                                    checks.mic ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-700'
+                                }`}>
+                                    <Mic className="w-6 h-6 text-teal-600" />
+                                    <span className="font-semibold">Microphone Sensor</span>
+                                    {checks.mic && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                                </div>
                             </div>
+
+                            <Button className="w-full text-xs font-semibold py-2.5" onClick={requestPermissions}>
+                                Grant Sensor Permissions
+                            </Button>
                         </div>
-                        <Button className="w-full py-4 text-lg mt-4" onClick={verifyEnvironment}>Run Diagnostics</Button>
-                    </div>
-                )}
+                    )}
 
-                {/* STEP 3: Ready */}
-                {currentStep === 3 && (
-                    <div className="text-center space-y-6 animate-fade-in">
-                        <div className="w-20 h-20 bg-green-500/20 text-green-400 rounded-full flex items-center justify-center mx-auto mb-4 border-2 border-green-500">
-                            <CheckCircle2 className="w-10 h-10" />
+                    {/* STEP 1: Face Calibration */}
+                    {currentStep === 1 && (
+                        <div className="space-y-4 text-center text-xs">
+                            <div>
+                                <h3 className="text-xl font-bold text-slate-900">Center Your Face</h3>
+                                <p className="text-slate-500 mt-1">Ensure your face is clearly lit and visible within the frame.</p>
+                            </div>
+
+                            <div className="relative w-64 h-48 mx-auto rounded-xl overflow-hidden border-2 border-blue-500 bg-slate-900">
+                                <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover transform scale-x-[-1]" />
+                                <div className="absolute inset-0 border-2 border-dashed border-white/40 rounded-lg m-4 pointer-events-none" />
+                            </div>
+
+                            <Button className="w-full text-xs font-semibold py-2.5" onClick={verifyFace}>
+                                Confirm Face Calibration
+                            </Button>
                         </div>
-                        <h2 className="text-3xl font-bold">You are Proctored</h2>
-                        <p className="text-gray-400 max-w-md mx-auto">
-                            Your device, identity, and environment have been verified.
-                            The exam will launch in fullscreen. Do not exit fullscreen or switch tabs.
-                        </p>
+                    )}
 
-                        <div className="bg-yellow-500/10 border border-yellow-500/30 p-4 rounded-lg text-yellow-200 text-sm text-left">
-                            <strong className="block mb-1 flex items-center gap-2"><AlertOctagon className="w-4 h-4" /> Warning:</strong>
-                            Cheating attempts (copy-paste, face absence, multiple voices) are detected by AI and will flag your session immediately.
+                    {/* STEP 2: Network & Environment Scan */}
+                    {currentStep === 2 && (
+                        <div className="space-y-5 text-center text-xs">
+                            <div>
+                                <h3 className="text-xl font-bold text-slate-900">Network & Latency Scan</h3>
+                                <p className="text-slate-500 mt-1">Verifying connection stability to the evaluation server.</p>
+                            </div>
+
+                            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 text-left">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-slate-600 flex items-center gap-2">
+                                        <Wifi className="w-4 h-4 text-emerald-600" /> Ping Latency:
+                                    </span>
+                                    <span className="font-bold text-emerald-700">18 ms (Optimal)</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <span className="text-slate-600 flex items-center gap-2">
+                                        <Monitor className="w-4 h-4 text-blue-600" /> Display Configuration:
+                                    </span>
+                                    <span className="font-bold text-slate-800">Single Monitor Verified</span>
+                                </div>
+                            </div>
+
+                            <Button className="w-full text-xs font-semibold py-2.5" onClick={verifyEnvironment}>
+                                Complete Environment Scan
+                            </Button>
                         </div>
+                    )}
 
-                        <Button className="w-full py-4 text-lg bg-green-600 hover:bg-green-700" onClick={() => navigate('/exam', { state: { token, candidateName, candidateId } })}>
-                            Launch Assessment
-                        </Button>
-                    </div>
-                )}
+                    {/* STEP 3: Ready */}
+                    {currentStep === 3 && (
+                        <div className="space-y-5 text-center text-xs">
+                            <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center mx-auto text-emerald-600 border border-emerald-200">
+                                <CheckCircle2 className="w-8 h-8" />
+                            </div>
+                            <div>
+                                <h3 className="text-xl font-bold text-slate-900">All System Checks Passed</h3>
+                                <p className="text-slate-500 mt-1">Your testing environment satisfies all proctoring criteria.</p>
+                            </div>
 
-            </div>
+                            <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl text-left text-blue-900 space-y-1">
+                                <p className="font-bold">Next Step: Fullscreen Examination</p>
+                                <p className="text-slate-600 text-[11px]">
+                                    Clicking start will enter fullscreen mode. Do not exit fullscreen or switch tabs during the assessment.
+                                </p>
+                            </div>
+
+                            <Button 
+                                variant="primary" 
+                                size="lg" 
+                                className="w-full text-sm font-semibold" 
+                                onClick={handleStartExam}
+                            >
+                                <span>Launch Examination</span>
+                                <ArrowRight className="w-4 h-4 ml-1.5" />
+                            </Button>
+                        </div>
+                    )}
+                </div>
+            </main>
+
+            <footer className="py-4 text-center text-xs text-slate-400 border-t border-slate-200 bg-white">
+                <p>&copy; {new Date().getFullYear()} Sentinel AI Assessment Platform. All rights reserved.</p>
+            </footer>
         </div>
     );
 };

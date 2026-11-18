@@ -6,8 +6,9 @@ import { Button } from '../components/ui/Button';
 import { MOCK_QUESTIONS } from '../constants';
 import { analyzeBehavior } from '../services/proctorService';
 import { saveResult } from '../services/storage';
+import { db } from '../services/db';
 import { ChevronRight, ChevronLeft, Flag, Code, ShieldAlert, Maximize2, BrainCircuit } from 'lucide-react';
-import { ProctorEvent, QuestionCategory, RoundType } from '../types';
+import { ProctorEvent, QuestionCategory, RoundType, Exam } from '../types';
 import { evaluateExam } from '../services/evaluationService';
 import { sendCandidateResultEmail, sendAdminSummaryEmail } from '../services/emailService';
 
@@ -16,10 +17,35 @@ import { CodeEditor } from '../components/CodeEditor';
 export const ExamInterface: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { candidateName: stateName, candidateId: stateId } = location.state || {};
+  const { candidateName: stateName, candidateId: stateId, examId } = location.state || {};
+  const [dynamicExam, setDynamicExam] = useState<Exam | null>(null);
+
+  useEffect(() => {
+    if (examId) {
+      db.getExamById(examId).then(loaded => {
+        if (loaded && loaded.rounds && loaded.rounds.length > 0) {
+          setDynamicExam(loaded);
+        }
+      }).catch(err => console.error("Error loading exam:", err));
+    }
+  }, [examId]);
 
   // Construct Pipeline safely inside component to avoid initialization errors
   const pipeline = useMemo(() => {
+    if (dynamicExam && dynamicExam.rounds && dynamicExam.rounds.length > 0) {
+      const active = dynamicExam.rounds.filter(r => r.isEnabled);
+      if (active.length > 0) {
+        return active.map(r => ({
+          id: r.id,
+          title: r.title,
+          type: r.type,
+          duration: r.durationMinutes || 30,
+          passingScore: r.passingScore || 50,
+          questions: (r.questions && r.questions.length > 0) ? r.questions : MOCK_QUESTIONS.slice(0, 5)
+        }));
+      }
+    }
+
     const aptitude = MOCK_QUESTIONS.filter(q => q.category === QuestionCategory.APTITUDE);
     const logical = MOCK_QUESTIONS.filter(q => q.category === QuestionCategory.LOGICAL);
     const verbal = MOCK_QUESTIONS.filter(q => q.category === QuestionCategory.VERBAL);
@@ -33,7 +59,7 @@ export const ExamInterface: React.FC = () => {
       { id: 'r4', title: 'Technical Assessment', type: 'TECHNICAL', duration: 30, passingScore: 40, questions: technical },
       { id: 'r5', title: 'Coding Challenge', type: 'CODING', duration: 45, passingScore: 0, questions: coding },
     ];
-  }, []);
+  }, [dynamicExam]);
 
   // Round State
   const [currentRoundIndex, setCurrentRoundIndex] = useState(0);
@@ -52,6 +78,7 @@ export const ExamInterface: React.FC = () => {
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [tabSwitchCount, setTabSwitchCount] = useState(0);
 
   // Code Editor State
   const [activeLanguage, setActiveLanguage] = useState('javascript');
@@ -151,7 +178,7 @@ export const ExamInterface: React.FC = () => {
   // For simplicity in this demo, we just reset or carry over if it's coding type.
   useEffect(() => {
     const q = questions[currentQuestionIndex];
-    if (q && q.type === 'CODING' && !codeValue) {
+    if (q && q.type === 'CODING') {
       setCodeValue(q.codeTemplate || '');
     }
     // Reset selection for new question
@@ -165,6 +192,7 @@ export const ExamInterface: React.FC = () => {
 
 
   const handleRoundSubmit = async () => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
 
     // 1. Evaluate Current Round
@@ -185,7 +213,7 @@ export const ExamInterface: React.FC = () => {
         candidateId,
         candidateName: candidateName,
         candidateEmail: candidateId, // Ensure Email is saved
-        examId: 'EXAM-001',
+        examId: dynamicExam?.id || examId || 'EXAM-001',
         score: Math.round((cumulativeScore + roundScore) / (currentRoundIndex + 1)), // Avg score
         status: 'Rejected',
         completedAt: new Date().toISOString(),
@@ -211,7 +239,7 @@ export const ExamInterface: React.FC = () => {
         candidateId,
         candidateName: candidateName,
         candidateEmail: candidateId, // Ensure Email is saved
-        examId: 'EXAM-001',
+        examId: dynamicExam?.id || examId || 'EXAM-001',
         score: Math.round((cumulativeScore + roundScore) / (currentRoundIndex + 1)),
         status: 'Selected',
         completedAt: new Date().toISOString(),
@@ -225,6 +253,26 @@ export const ExamInterface: React.FC = () => {
     }
   };
 
+  const handleForceSubmit = async (reason: string) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    const recordingUrl = `https://s3.sentinel-ai.com/recordings/${candidateId}_terminated.mp4`;
+    const finalResult: any = {
+      candidateId,
+      candidateName: candidateName,
+      candidateEmail: candidateId,
+      examId: 'EXAM-001',
+      score: 0,
+      status: 'Rejected',
+      completedAt: new Date().toISOString(),
+      breakdown: { reason },
+      recordingUrl
+    };
+    await saveResult(finalResult);
+    sendCandidateResultEmail(finalResult, "candidate@example.com");
+    navigate('/finish', { state: { result: finalResult } });
+  };
+
   // 1. Lockdown Logic
   useEffect(() => {
     if (!isRoundStarted) return; // Don't run in lobby
@@ -232,6 +280,12 @@ export const ExamInterface: React.FC = () => {
     const handleVisibilityChange = () => {
       if (document.hidden) {
         logIncident('TAB_SWITCH', 'high');
+        setTabSwitchCount(prev => {
+          if (prev >= 1) {
+            handleForceSubmit('Multiple Tab Switches Detected');
+          }
+          return prev + 1;
+        });
       }
     };
 
@@ -352,110 +406,120 @@ export const ExamInterface: React.FC = () => {
 
   // If round not started, show Lobby
   if (!isRoundStarted) {
-    if (!currentRound) return <div>Loading Assessment Data...</div>;
+    if (!currentRound) return <div className="p-8 text-center text-slate-500 font-sans">Loading assessment data...</div>;
 
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4 font-sans">
-        <div className="max-w-2xl w-full bg-white rounded-2xl shadow-xl p-8 border border-gray-100 text-center animate-fade-in">
-          <div className="w-16 h-16 bg-indigo-50 rounded-full flex items-center justify-center mx-auto mb-6">
-            <BrainCircuit className="w-8 h-8 text-indigo-600" />
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 font-sans text-slate-900">
+        <div className="max-w-xl w-full bg-white rounded-2xl shadow-sm p-8 border border-slate-200 text-center space-y-6">
+          <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mx-auto border border-blue-100">
+            <BrainCircuit className="w-7 h-7" />
           </div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">{currentRound.title}</h1>
-          <p className="text-gray-500 mb-8 max-w-lg mx-auto">
-            Round {currentRoundIndex + 1} of {pipeline.length} • {currentRound.duration} Minutes • {currentRound.questions.length} Questions
-          </p>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded">
+              Round {currentRoundIndex + 1} of {pipeline.length}
+            </span>
+            <h1 className="text-2xl font-bold text-slate-900 mt-2">{currentRound.title}</h1>
+            <p className="text-xs text-slate-500 mt-1">
+              {currentRound.duration} Minutes • {currentRound.questions.length} Questions • Pass Score: {currentRound.passingScore}%
+            </p>
+          </div>
 
-          <div className="bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-100 rounded-xl p-6 mb-8 text-left text-sm text-gray-700 shadow-sm relative overflow-hidden">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 text-left text-xs text-slate-700 space-y-3">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-bold text-slate-900 text-xs mb-1">Assessment Integrity & Proctoring Rules</h3>
+                <p className="text-slate-500 text-[11px] leading-relaxed">
+                  This examination operates under automated browser monitoring. Please note the following session rules:
+                </p>
+              </div>
+            </div>
 
-            <div className="flex items-start gap-4 z-10 relative">
-              <ShieldAlert className="w-6 h-6 text-indigo-600 flex-shrink-0 mt-1" />
-              <div className="space-y-4">
-                <div>
-                  <h3 className="font-bold text-lg text-indigo-900 mb-2">Assessment Monitoring & Warning Policy</h3>
-                  <p className="opacity-80">This assessment uses AI-driven monitoring to ensure fairness. Please read carefully:</p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-white/60 p-3 rounded-lg border border-indigo-100">
-                    <strong className="text-indigo-800 block mb-1">1. Warning-Based System</strong>
-                    <span>Minor violations (focus loss, noise) result in warnings, not immediate removal.</span>
-                  </div>
-                  <div className="bg-white/60 p-3 rounded-lg border border-indigo-100">
-                    <strong className="text-indigo-800 block mb-1">2. Mobile Phone Limit</strong>
-                    <span>Use of mobile phones triggers a warning. Maximum <strong>3 warnings</strong> allowed before review.</span>
-                  </div>
-                  <div className="bg-white/60 p-3 rounded-lg border border-indigo-100">
-                    <strong className="text-indigo-800 block mb-1">3. No Automatic Force Exit</strong>
-                    <span>You will not be kicked out for minor issues. Stay calm and follow on-screen alerts.</span>
-                  </div>
-                  <div className="bg-white/60 p-3 rounded-lg border border-indigo-100">
-                    <strong className="text-indigo-800 block mb-1">4. Stable Environment</strong>
-                    <span>Calculator provided. Platform is optimized for stable performance.</span>
-                  </div>
-                </div>
-
-                <div className="text-xs text-center border-t border-indigo-100 pt-3 text-indigo-600 font-medium">
-                  ⚠️ "Internal updates are in progress but will NOT affect your live assessment attempt."
-                </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/80 text-[11px]">
+              <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                <span className="font-bold text-slate-800 block mb-0.5">1. Warning System</span>
+                <span className="text-slate-500">Minor gaze shifts trigger warnings, not automatic dismissal.</span>
+              </div>
+              <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                <span className="font-bold text-slate-800 block mb-0.5">2. Device Restriction</span>
+                <span className="text-slate-500">Mobile devices in frame are flagged for human evaluation.</span>
+              </div>
+              <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                <span className="font-bold text-slate-800 block mb-0.5">3. Fullscreen Active</span>
+                <span className="text-slate-500">Exiting fullscreen or switching browser tabs logs an alert.</span>
+              </div>
+              <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                <span className="font-bold text-slate-800 block mb-0.5">4. Safe Progress</span>
+                <span className="text-slate-500">Your answers are synchronized continuously.</span>
               </div>
             </div>
           </div>
 
-          <Button size="lg" onClick={() => { try { requestFullScreen(); } catch (e) { console.error(e); } setIsRoundStarted(true); }} className="w-full sm:w-auto px-12 shadow-lg shadow-indigo-500/20">
-            Start Round
+          <Button 
+            variant="primary" 
+            size="lg" 
+            onClick={() => { try { requestFullScreen(); } catch (e) { console.error(e); } setIsRoundStarted(true); }} 
+            className="w-full text-sm font-semibold"
+          >
+            Start Assessment Round
           </Button>
         </div>
       </div>
     );
   }
 
-  if (!currentQuestion) return <div>Loading Assessment...</div>;
+  if (!currentQuestion) return <div className="p-8 text-center text-slate-500 font-sans">Loading question...</div>;
 
-  // Render Logic
   return (
-    <div className="flex flex-col h-screen bg-gray-50 select-none relative overflow-hidden">
+    <div className="flex flex-col h-screen bg-slate-50 select-none relative overflow-hidden font-sans text-slate-900" onCopy={(e) => e.preventDefault()} onPaste={(e) => e.preventDefault()}>
       {/* Dynamic Watermark Overlay */}
-      <div className="absolute inset-0 pointer-events-none z-50 overflow-hidden opacity-[0.03] flex flex-wrap content-center justify-center gap-20 rotate-12">
+      <div className="absolute inset-0 pointer-events-none z-50 overflow-hidden opacity-[0.025] flex flex-wrap content-center justify-center gap-20 rotate-12">
         {Array.from({ length: 20 }).map((_, i) => (
-          <div key={i} className="text-4xl font-black text-gray-900 whitespace-nowrap">
+          <div key={i} className="text-3xl font-bold text-slate-900 whitespace-nowrap">
             {candidateId} • SENTINEL PROTECTED
           </div>
         ))}
       </div>
 
       {toastMessage && (
-        <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-[70] bg-red-600 text-white px-6 py-3 rounded-full shadow-2xl animate-bounce font-bold flex items-center gap-3">
-          <ShieldAlert className="w-6 h-6" />
+        <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-[70] bg-red-600 text-white px-5 py-2.5 rounded-xl shadow-lg font-semibold text-xs flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4" />
           {toastMessage}
         </div>
       )}
 
       {!isFullScreen && (
-        <div className="fixed inset-0 z-[60] bg-gray-900/95 flex items-center justify-center text-white backdrop-blur-sm">
-          <div className="text-center max-w-md p-8 bg-gray-800 rounded-xl border border-gray-700 shadow-2xl">
-            <ShieldAlert className="w-16 h-16 text-red-500 mx-auto mb-4" />
-            <h2 className="text-2xl font-bold mb-2">Secure Environment Required</h2>
-            <p className="text-gray-400 mb-6">Sentinel AI requires Fullscreen mode to prevent cheating. Exiting fullscreen will flag your session.</p>
-            <Button onClick={requestFullScreen} className="w-full">Enter Secure Mode</Button>
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="text-center max-w-md w-full p-6 bg-white rounded-2xl border border-slate-200 shadow-xl space-y-4">
+            <div className="w-12 h-12 bg-red-50 text-red-600 rounded-xl flex items-center justify-center mx-auto border border-red-200">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-bold text-slate-900">Fullscreen Focus Mode Required</h2>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Sentinel AI requires fullscreen mode to guarantee assessment integrity. Exiting fullscreen will log a security event.
+            </p>
+            <Button onClick={requestFullScreen} variant="primary" size="md" className="w-full text-xs">
+              Enter Fullscreen Mode
+            </Button>
           </div>
         </div>
       )}
 
-      <ExamHeader title="Senior Full Stack Engineer Assessment" timeLeft={timeLeft} cheatScore={cheatScore} />
+      <ExamHeader title="Technical Assessment Evaluation" timeLeft={timeLeft} cheatScore={cheatScore} />
 
       <div className="flex flex-1 overflow-hidden relative z-10">
         {/* Left: Question Area */}
-        <div className="w-1/2 p-8 overflow-y-auto border-r border-gray-200 bg-white">
+        <div className="w-1/2 p-8 overflow-y-auto border-r border-slate-200 bg-white">
           <div className="flex justify-between items-center mb-6">
-            <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-1 rounded uppercase tracking-wide">
+            <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded border border-blue-100">
               Question {currentQuestionIndex + 1} of {questions.length}
             </span>
-            <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2 py-1 rounded">
+            <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
               Points: {currentQuestion.points}
             </span>
           </div>
 
-          <h2 className="text-xl font-medium text-gray-900 mb-6 leading-relaxed">
+          <h2 className="text-lg font-semibold text-slate-900 mb-6 leading-relaxed">
             {currentQuestion.text}
           </h2>
 
@@ -464,16 +528,20 @@ export const ExamInterface: React.FC = () => {
               {currentQuestion.options?.map((opt, idx) => (
                 <label
                   key={idx}
-                  className={`flex items-center p-4 border rounded-lg cursor-pointer transition-all hover:bg-gray-50 ${selectedOption === idx ? 'border-indigo-600 bg-indigo-50/50 ring-1 ring-indigo-600' : 'border-gray-200'}`}
+                  className={`flex items-center p-3.5 border rounded-xl cursor-pointer transition-all text-xs ${
+                    selectedOption === idx 
+                      ? 'border-blue-600 bg-blue-50/50 ring-1 ring-blue-600 text-slate-900 font-semibold' 
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                  }`}
                 >
                   <input
                     type="radio"
                     name="option"
-                    className="h-4 w-4 text-indigo-600 border-gray-300 focus:ring-indigo-500"
+                    className="h-4 w-4 text-blue-600 border-slate-300 focus:ring-blue-500"
                     checked={selectedOption === idx}
                     onChange={() => setSelectedOption(idx)}
                   />
-                  <span className="ml-3 text-gray-700">{opt}</span>
+                  <span className="ml-3">{opt}</span>
                 </label>
               ))}
             </div>
@@ -503,12 +571,12 @@ export const ExamInterface: React.FC = () => {
                 <Flag className="w-4 h-4 mr-2" /> Mark for Review
               </Button>
               {currentQuestionIndex < questions.length - 1 ? (
-                <Button onClick={() => setCurrentQuestionIndex(p => p + 1)}>
+                <Button onClick={() => setCurrentQuestionIndex(p => p + 1)} disabled={isSubmitting}>
                   Next <ChevronRight className="w-4 h-4 ml-2" />
                 </Button>
               ) : (
-                <Button variant="primary" onClick={handleRoundSubmit} className="bg-green-600 hover:bg-green-700">
-                  {currentRoundIndex < pipeline.length - 1 ? 'Next Round' : 'Submit Exam'}
+                <Button variant="primary" onClick={handleRoundSubmit} className="bg-green-600 hover:bg-green-700" disabled={isSubmitting}>
+                  {isSubmitting ? 'Submitting...' : (currentRoundIndex < pipeline.length - 1 ? 'Next Round' : 'Submit Exam')}
                 </Button>
               )}
             </div>

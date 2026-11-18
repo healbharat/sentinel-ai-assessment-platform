@@ -40,19 +40,17 @@ export const MOCK_CANDIDATES: CandidateResult[] = [
 ];
 
 export const MOCK_CANDIDATE_PROFILES = [
-  { id: 'c1', name: 'John Doe', email: 'john@example.com', status: 'Completed', invitedAt: '2023-10-20' },
-  { id: 'c2', name: 'Jane Smith', email: 'jane@example.com', status: 'Completed', invitedAt: '2023-10-21' },
-  { id: 'c3', name: 'Robert Brown', email: 'robert@example.com', status: 'Completed', invitedAt: '2023-10-22' },
-  { id: 'c4', name: 'Emily Davis', email: 'emily@example.com', status: 'In Progress', invitedAt: '2023-10-23' },
-  { id: 'c5', name: 'Michael Wilson', email: 'michael@example.com', status: 'Completed', invitedAt: '2023-10-24' },
-  { id: 'c5', name: 'Michael Wilson', email: 'michael@example.com', status: 'Completed', invitedAt: '2023-10-24' },
+  { id: 'c1', name: 'John Doe', email: 'john@example.com', status: 'Completed', assignedExamId: 'e1', invitedAt: '2023-10-20' },
+  { id: 'c2', name: 'Jane Smith', email: 'jane@example.com', status: 'Completed', assignedExamId: 'e1', invitedAt: '2023-10-21' },
+  { id: 'c3', name: 'Robert Brown', email: 'robert@example.com', status: 'Completed', assignedExamId: 'e2', invitedAt: '2023-10-22' },
+  { id: 'c4', name: 'Emily Davis', email: 'emily@example.com', status: 'In Progress', assignedExamId: 'e3', invitedAt: '2023-10-23' },
+  { id: 'c5', name: 'Michael Wilson', email: 'michael@example.com', status: 'Completed', assignedExamId: 'e2', invitedAt: '2023-10-24' }
 ];
 
 export const MOCK_EXAMS: Exam[] = [
   { id: 'e1', title: 'Senior Software Engineer - React', description: 'Advanced assessment for React specialists.', durationMinutes: 60, questionCount: 20, status: 'PUBLISHED', type: 'Technical', difficulty: 'Hard' },
   { id: 'e2', title: 'Graduate Aptitude Test', description: 'General aptitude and logical reasoning.', durationMinutes: 45, questionCount: 30, status: 'PUBLISHED', type: 'Aptitude', difficulty: 'Medium' },
-  { id: 'e3', title: 'Python Backend Developer', description: 'Data structures, algorithms and Python concepts.', durationMinutes: 90, questionCount: 15, status: 'PUBLISHED', type: 'Coding', difficulty: 'Hard' },
-  { id: 'e3', title: 'Python Backend Developer', description: 'Data structures, algorithms and Python concepts.', durationMinutes: 90, questionCount: 15, status: 'PUBLISHED', type: 'Coding', difficulty: 'Hard' },
+  { id: 'e3', title: 'Python Backend Developer', description: 'Data structures, algorithms and Python concepts.', durationMinutes: 90, questionCount: 15, status: 'PUBLISHED', type: 'Coding', difficulty: 'Hard' }
 ];
 
 export const MOCK_SUBMISSIONS: TaskSubmission[] = [

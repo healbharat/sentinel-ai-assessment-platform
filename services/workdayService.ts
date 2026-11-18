@@ -65,6 +65,7 @@ export interface Application {
   userId: string;
   name: string;
   email: string;
+  phone?: string;
   resumeURL: string;
   status: 'Applied' | 'Shortlisted' | 'Test Assigned' | 'Test Completed' | 'Interview' | 'Document Verification' | 'Rejected' | 'Selected' | 'Onboarding Complete';
   finalStatus?: 'Offer Sent' | 'Offer Accepted' | 'Offer Rejected' | 'Rejected' | 'Selected' | '';

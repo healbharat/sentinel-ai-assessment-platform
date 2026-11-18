@@ -4,13 +4,15 @@ import { auth } from '../../services/firebase';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { saveUserProfile, Role, getUserProfile, saveCompanyProfile } from '../../services/workdayService';
 import { useWorkdayAuth } from '../../contexts/WorkdayAuthContext';
-import { ShieldCheck, User, Mail, Lock, Rocket, XCircle } from 'lucide-react';
+import { ShieldCheck, User, Mail, Lock, Phone, AlertCircle, ArrowRight } from 'lucide-react';
+import { Button } from '../../components/ui/Button';
 
 export const WorkdayLogin: React.FC = () => {
     const [isSignup, setIsSignup] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [name, setName] = useState('');
+    const [mobile, setMobile] = useState('');
     const [role, setRole] = useState<Role>('student');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
@@ -19,7 +21,6 @@ export const WorkdayLogin: React.FC = () => {
     const location = useLocation();
     const { refreshProfile } = useWorkdayAuth();
 
-    // Check for query parameters (e.g. ?role=student&redirect=/workday/jobs/123)
     const queryParams = new URLSearchParams(location.search);
     const redirectUrl = queryParams.get('redirect');
     const requestedRole = queryParams.get('role');
@@ -46,6 +47,7 @@ export const WorkdayLogin: React.FC = () => {
                     name,
                     email,
                     role,
+                    phone: mobile,
                     createdAt: new Date()
                 });
 
@@ -59,7 +61,29 @@ export const WorkdayLogin: React.FC = () => {
                     });
                 }
             } else {
-                await signInWithEmailAndPassword(auth, email, password);
+                try {
+                    await signInWithEmailAndPassword(auth, email, password);
+                } catch (signErr: any) {
+                    // Auto-provision Super Admin in Firebase Auth if needed
+                    const isSuperAdmin = email.trim().toLowerCase() === 'admin@sentinel.ai' && password === 'password123';
+                    if (isSuperAdmin) {
+                        try {
+                            const cred = await createUserWithEmailAndPassword(auth, email, password);
+                            await saveUserProfile(cred.user.uid, {
+                                userId: cred.user.uid,
+                                name: 'Super Admin',
+                                email: 'admin@sentinel.ai',
+                                role: 'admin',
+                                phone: '+91-9876543210',
+                                createdAt: new Date()
+                            });
+                        } catch {
+                            throw signErr;
+                        }
+                    } else {
+                        throw signErr;
+                    }
+                }
             }
             
             await refreshProfile();
@@ -68,7 +92,6 @@ export const WorkdayLogin: React.FC = () => {
             if (redirectUrl) {
                 navigate(redirectUrl);
             } else {
-                // Default routing based on role
                 if (profile?.role === 'student') navigate('/workday/student');
                 else if (profile?.role === 'company') navigate('/workday/company');
                 else if (profile?.role === 'admin') navigate('/workday/admin');
@@ -76,126 +99,185 @@ export const WorkdayLogin: React.FC = () => {
             }
 
         } catch (err: any) {
-            setError(err.message || 'An error occurred');
+            setError(err.message || 'An error occurred during authentication.');
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen flex font-sans items-center justify-center bg-[#f8fafc] relative overflow-hidden py-12 px-4 sm:px-6 lg:px-8">
-            {/* Background Decorative Elements */}
-            <div className="absolute top-0 left-0 w-[500px] h-[500px] bg-blue-400/5 rounded-full blur-[120px] -translate-x-1/2 -translate-y-1/2"></div>
-            <div className="absolute bottom-0 right-0 w-[500px] h-[500px] bg-indigo-400/5 rounded-full blur-[120px] translate-x-1/2 translate-y-1/2"></div>
-            
-            <div className="max-w-md w-full relative z-10">
-                <div className="text-center mb-10">
-                    <div className="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-[2rem] text-white shadow-2xl shadow-blue-200 mb-6 animate-float">
-                        <ShieldCheck className="w-10 h-10" />
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 py-12 px-4 sm:px-6 lg:px-8">
+            <div className="max-w-md w-full">
+                <div className="text-center mb-6">
+                    <div className="w-12 h-12 rounded-xl bg-blue-600 text-white flex items-center justify-center mx-auto mb-3 font-bold text-lg shadow-xs">
+                        S
                     </div>
-                    <h2 className="text-4xl font-black text-slate-900 tracking-tight mb-2">
-                        {isSignup ? `Join as ${role.charAt(0).toUpperCase() + role.slice(1)}` : 'Welcome Back'}
-                    </h2>
-                    <p className="text-slate-500 font-medium">
-                        {isSignup ? 'Experience the future of hiring today.' : 'Sign in to access your Sentinel dashboard.'}
+                    <div className="flex items-center justify-center gap-2 mb-2">
+                        <span className="text-sm font-semibold text-slate-900">Sentinel AI</span>
+                        <span className="text-slate-300">•</span>
+                        <span className="text-xs font-semibold text-blue-600">Workday portal</span>
+                    </div>
+                    <h1 className="text-2xl font-bold text-slate-900">
+                        {isSignup ? `Create your ${role} account` : 'Sign in to Workday'}
+                    </h1>
+                    <p className="text-xs text-slate-500 mt-1">
+                        {isSignup ? 'Register to apply for jobs and manage assessment tasks.' : 'Access job listings, applications, and verified credentials.'}
                     </p>
                 </div>
 
-                <div className="bg-white/80 backdrop-blur-xl p-10 rounded-[2.5rem] shadow-premium border border-white/50">
+                <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-sm">
                     {error && (
-                        <div className="mb-6 bg-rose-50 text-rose-600 p-4 rounded-2xl text-xs font-black border border-rose-100 flex items-center gap-3 animate-shake">
-                            <div className="w-6 h-6 bg-rose-100 rounded-full flex items-center justify-center flex-shrink-0">
-                                <XCircle className="w-4 h-4" />
+                        <div className="mb-5 bg-red-50 text-red-700 p-3.5 rounded-xl text-xs border border-red-200 flex items-start gap-2.5">
+                            <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
+                            <span>{error}</span>
+                        </div>
+                    )}
+
+                    {!isSignup && (
+                        <div className="mb-5 p-3 rounded-xl bg-blue-50/80 border border-blue-200/80 flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-2 text-slate-700">
+                                <ShieldCheck className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                                <span>Super Admin: <code className="font-semibold text-blue-700">admin@sentinel.ai</code></span>
                             </div>
-                            {error}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setEmail('admin@sentinel.ai');
+                                    setPassword('password123');
+                                }}
+                                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 bg-white hover:bg-blue-100/60 px-2.5 py-1 rounded-md border border-blue-200 shadow-2xs transition-colors cursor-pointer"
+                            >
+                                Auto-fill
+                            </button>
                         </div>
                     )}
                     
-                    <form className="space-y-6" onSubmit={handleSubmit}>
-                        <div className="space-y-4">
-                            {isSignup && (
-                                <div className="animate-slide-up">
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">
-                                        Full Name
-                                    </label>
-                                    <div className="relative group">
-                                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400 group-focus-within:text-blue-600 transition-colors">
-                                            <User className="w-5 h-5" />
-                                        </div>
-                                        <input
-                                            type="text"
-                                            required
-                                            className="block w-full pl-12 pr-4 py-4 rounded-2xl border border-slate-100 bg-slate-50/50 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-blue-100 focus:border-blue-400 transition-all font-medium text-sm"
-                                            placeholder="Enter your full name"
-                                            value={name}
-                                            onChange={(e) => setName(e.target.value)}
-                                        />
-                                    </div>
-                                </div>
-                            )}
-                            <div className="animate-slide-up delay-100">
-                                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Email Address</label>
-                                <div className="relative group">
-                                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400 group-focus-within:text-blue-600 transition-colors">
-                                        <Mail className="w-5 h-5" />
-                                    </div>
+                    <form className="space-y-4" onSubmit={handleSubmit}>
+                        {isSignup && (
+                            <div className="grid grid-cols-2 gap-2 mb-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setRole('student')}
+                                    className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-all ${
+                                        role === 'student' 
+                                            ? 'bg-blue-50 border-blue-600 text-blue-700' 
+                                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                    }`}
+                                >
+                                    Candidate / Student
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setRole('company')}
+                                    className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-all ${
+                                        role === 'company' 
+                                            ? 'bg-blue-50 border-blue-600 text-blue-700' 
+                                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                    }`}
+                                >
+                                    Employer / Company
+                                </button>
+                            </div>
+                        )}
+
+                        {isSignup && (
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                                    Full name <span className="text-red-500">*</span>
+                                </label>
+                                <div className="relative">
+                                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                                     <input
-                                        type="email"
+                                        type="text"
                                         required
-                                        className="block w-full pl-12 pr-4 py-4 rounded-2xl border border-slate-100 bg-slate-50/50 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-blue-100 focus:border-blue-400 transition-all font-medium text-sm"
-                                        placeholder="name@company.com"
-                                        value={email}
-                                        onChange={(e) => setEmail(e.target.value)}
+                                        className="w-full pl-10 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
+                                        placeholder="Alex Johnson"
+                                        value={name}
+                                        onChange={(e) => setName(e.target.value)}
                                     />
                                 </div>
                             </div>
-                            <div className="animate-slide-up delay-200">
-                                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Password</label>
-                                <div className="relative group">
-                                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400 group-focus-within:text-blue-600 transition-colors">
-                                        <Lock className="w-5 h-5" />
-                                    </div>
+                        )}
+
+                        {isSignup && (
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                                    Mobile number <span className="text-red-500">*</span>
+                                </label>
+                                <div className="relative">
+                                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                                     <input
-                                        type="password"
+                                        type="tel"
                                         required
-                                        className="block w-full pl-12 pr-4 py-4 rounded-2xl border border-slate-100 bg-slate-50/50 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-blue-100 focus:border-blue-400 transition-all font-medium text-sm"
-                                        placeholder="••••••••"
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
+                                        className="w-full pl-10 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
+                                        placeholder="+91 98765 43210"
+                                        value={mobile}
+                                        onChange={(e) => setMobile(e.target.value)}
                                     />
                                 </div>
+                            </div>
+                        )}
+
+                        <div>
+                            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                                Email address <span className="text-red-500">*</span>
+                            </label>
+                            <div className="relative">
+                                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                                <input
+                                    type="email"
+                                    required
+                                    className="w-full pl-10 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
+                                    placeholder="alex@company.com"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                />
                             </div>
                         </div>
 
-                        <div className="pt-2 animate-slide-up delay-300">
-                            <button
-                                type="submit"
-                                disabled={loading}
-                                className="group relative w-full flex justify-center py-4 px-4 border border-transparent text-sm font-black rounded-2xl text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 focus:outline-none focus:ring-4 focus:ring-blue-100 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-xl shadow-blue-200 active:scale-95"
-                            >
-                                <span className="flex items-center gap-2">
-                                    {loading ? (
-                                        <>
-                                            <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                                            Processing...
-                                        </>
-                                    ) : (
-                                        <>
-                                            {isSignup ? 'Create Account' : 'Sign In Now'}
-                                            <Rocket className="w-4 h-4 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
-                                        </>
-                                    )}
-                                </span>
-                            </button>
+                        <div>
+                            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                                Password <span className="text-red-500">*</span>
+                            </label>
+                            <div className="relative">
+                                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                                <input
+                                    type="password"
+                                    required
+                                    className="w-full pl-10 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
+                                    placeholder="••••••••"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                />
+                            </div>
                         </div>
+
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            disabled={loading}
+                            className="w-full py-2.5 text-sm flex items-center justify-center gap-2 mt-2"
+                        >
+                            {loading ? (
+                                <>
+                                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                    <span>Processing...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <span>{isSignup ? 'Create account' : 'Sign in'}</span>
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                </>
+                            )}
+                        </Button>
                         
-                        <div className="text-center animate-slide-up delay-400">
+                        <div className="text-center pt-2">
                             <button
                                 type="button"
-                                className="text-xs font-black text-slate-400 hover:text-blue-600 transition-colors uppercase tracking-widest"
+                                className="text-xs font-medium text-slate-500 hover:text-blue-600 transition-colors"
                                 onClick={() => setIsSignup(!isSignup)}
                             >
-                                {isSignup ? 'Already have an account? Sign in' : "New to Sentinel? Create an account"}
+                                {isSignup ? 'Already have an account? Sign in' : "Don't have an account? Sign up"}
                             </button>
                         </div>
                     </form>

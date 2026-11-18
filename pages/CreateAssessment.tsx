@@ -1,26 +1,338 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../services/db';
 import { Button } from '../components/ui/Button';
-import { RoundConfig, RoundType, Exam } from '../types';
-import { Plus, Trash2, GripVertical, Settings as SettingsIcon, Save, ArrowRight, BrainCircuit, Code, MessagesSquare, FlaskConical, Loader2 } from 'lucide-react';
+import { 
+    RoundConfig, 
+    RoundType, 
+    Exam, 
+    Question, 
+    QuestionType, 
+    QuestionCategory, 
+    QuestionDifficulty,
+    TestCase 
+} from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { HEAL_BHARAT_ORG_ID } from '../services/migrationService';
+import { generateAIQuestions } from '../services/aiService';
+import { 
+    validatePipeline, 
+    saveAssessmentDraft, 
+    loadAssessmentDraft, 
+    clearAssessmentDraft, 
+    duplicateRound 
+} from '../services/assessmentService';
+import { FULL_QUESTION_BANK } from '../data/mockQuestions';
+import { 
+    Plus, 
+    Trash2, 
+    GripVertical, 
+    Settings as SettingsIcon, 
+    Save, 
+    ArrowRight, 
+    BrainCircuit, 
+    Code, 
+    MessagesSquare, 
+    FlaskConical, 
+    Loader2,
+    Clock,
+    Award,
+    CheckCircle2,
+    X,
+    Sparkles,
+    BookOpen,
+    Copy,
+    AlertCircle,
+    ChevronUp,
+    ChevronDown,
+    Check,
+    Database,
+    Shield,
+    Sliders,
+    RefreshCw,
+    Wand2,
+    FileCode,
+    HelpCircle,
+    Layers,
+    Binary
+} from 'lucide-react';
 
-const DEFAULT_ROUNDS: RoundConfig[] = [
-    { id: 'r1', order: 1, title: 'Aptitude & Logic', type: RoundType.APTITUDE, isEnabled: true, durationMinutes: 30, passingScore: 60, totalMarks: 50, weightage: 30 },
-    { id: 'r2', order: 2, title: 'Technical Core', type: RoundType.TECHNICAL, isEnabled: true, durationMinutes: 45, passingScore: 60, totalMarks: 50, weightage: 30 },
-    { id: 'r3', order: 3, title: 'Advanced Coding', type: RoundType.CODING, isEnabled: true, durationMinutes: 60, passingScore: 50, totalMarks: 100, weightage: 40 },
-    { id: 'r4', order: 4, title: 'HR & Behavioral', type: RoundType.BEHAVIORAL, isEnabled: false, durationMinutes: 15, passingScore: 0, totalMarks: 0, weightage: 0 },
+const ROUND_PRESETS: { label: string; description: string; rounds: RoundConfig[] }[] = [
+    {
+        label: 'Engineering Full-Stack Pipeline (3 Stages)',
+        description: 'Comprehensive screening: Aptitude + Technical Core + Live Algorithmic Coding',
+        rounds: [
+            {
+                id: 'r_eng_1',
+                order: 1,
+                title: 'Aptitude & Quantitative Logic',
+                type: RoundType.APTITUDE,
+                isEnabled: true,
+                durationMinutes: 30,
+                passingScore: 60,
+                totalMarks: 30,
+                weightage: 25,
+                instructions: 'Answer all quantitative and reasoning problems. Calculators are prohibited.',
+                isMandatory: true,
+                questions: []
+            },
+            {
+                id: 'r_eng_2',
+                order: 2,
+                title: 'Technical Core & CS Concepts',
+                type: RoundType.TECHNICAL_MCQ,
+                isEnabled: true,
+                durationMinutes: 45,
+                passingScore: 60,
+                totalMarks: 40,
+                weightage: 35,
+                instructions: 'Covers data structures, database design, and framework architecture.',
+                isMandatory: true,
+                questions: []
+            },
+            {
+                id: 'r_eng_3',
+                order: 3,
+                title: 'Live Coding & Problem Solving',
+                type: RoundType.LIVE_CODING,
+                isEnabled: true,
+                durationMinutes: 60,
+                passingScore: 50,
+                totalMarks: 50,
+                weightage: 40,
+                instructions: 'Write production-ready code with optimal time and space complexity.',
+                isMandatory: true,
+                questions: []
+            }
+        ]
+    },
+    {
+        label: 'Campus Recruitment Drive (4 Stages)',
+        description: 'Structured university evaluation: Aptitude + Logical + Technical + Behavioral',
+        rounds: [
+            {
+                id: 'r_camp_1',
+                order: 1,
+                title: 'Quantitative Aptitude',
+                type: RoundType.APTITUDE,
+                isEnabled: true,
+                durationMinutes: 25,
+                passingScore: 50,
+                totalMarks: 25,
+                weightage: 25,
+                instructions: 'Standard numerical ability and data interpretation.',
+                isMandatory: true,
+                questions: []
+            },
+            {
+                id: 'r_camp_2',
+                order: 2,
+                title: 'Logical & Verbal Reasoning',
+                type: RoundType.LOGICAL,
+                isEnabled: true,
+                durationMinutes: 25,
+                passingScore: 50,
+                totalMarks: 25,
+                weightage: 25,
+                instructions: 'Analytical reasoning, verbal comprehension, and deduction.',
+                isMandatory: true,
+                questions: []
+            },
+            {
+                id: 'r_camp_3',
+                order: 3,
+                title: 'Programming Foundations',
+                type: RoundType.PROGRAMMING,
+                isEnabled: true,
+                durationMinutes: 40,
+                passingScore: 50,
+                totalMarks: 30,
+                weightage: 30,
+                instructions: 'Core algorithms and syntax checks.',
+                isMandatory: true,
+                questions: []
+            },
+            {
+                id: 'r_camp_4',
+                order: 4,
+                title: 'Behavioral & Situational Judgment',
+                type: RoundType.BEHAVIORAL,
+                isEnabled: true,
+                durationMinutes: 20,
+                passingScore: 40,
+                totalMarks: 20,
+                weightage: 20,
+                instructions: 'Workplace scenarios and ethical decision making.',
+                isMandatory: false,
+                questions: []
+            }
+        ]
+    },
+    {
+        label: 'Senior Specialist / System Architect (2 Stages)',
+        description: 'Advanced architecture & distributed systems focus',
+        rounds: [
+            {
+                id: 'r_arch_1',
+                order: 1,
+                title: 'System Design & Distributed Scalability',
+                type: RoundType.SYSTEM_DESIGN,
+                isEnabled: true,
+                durationMinutes: 60,
+                passingScore: 65,
+                totalMarks: 50,
+                weightage: 50,
+                instructions: 'High-level architecture, caching, partitions, and resilience.',
+                isMandatory: true,
+                questions: []
+            },
+            {
+                id: 'r_arch_2',
+                order: 2,
+                title: 'Database Architecture & SQL Optimization',
+                type: RoundType.DATABASE_SQL,
+                isEnabled: true,
+                durationMinutes: 45,
+                passingScore: 60,
+                totalMarks: 50,
+                weightage: 50,
+                instructions: 'Complex indexing, transactions, and data modeling.',
+                isMandatory: true,
+                questions: []
+            }
+        ]
+    }
 ];
 
 export const CreateAssessment: React.FC = () => {
     const navigate = useNavigate();
+    const { user } = useAuth();
+    const tenantOrgId = user?.organizationId || HEAL_BHARAT_ORG_ID;
+
+    // Builder Navigation State
+    const [activeTab, setActiveTab] = useState<'details' | 'rounds' | 'proctoring' | 'review'>('rounds');
+
+    // Assessment Overview State
     const [title, setTitle] = useState('');
-    const [rounds, setRounds] = useState<RoundConfig[]>(DEFAULT_ROUNDS);
+    const [description, setDescription] = useState('');
+    const [targetRole, setTargetRole] = useState('Full Stack Software Engineer');
+    const [passingCutoff, setPassingCutoff] = useState<number>(60);
+    const [securityLevel, setSecurityLevel] = useState<'high' | 'medium' | 'low'>('high');
+
+    // Dynamic Rounds State
+    const [rounds, setRounds] = useState<RoundConfig[]>(ROUND_PRESETS[0].rounds);
+    const [expandedRoundId, setExpandedRoundId] = useState<string | null>(rounds[0]?.id || null);
+
+    // Save & Publish State
     const [isSaving, setIsSaving] = useState(false);
-    const [activeRoundId, setActiveRoundId] = useState<string | null>(null);
+    const [draftStatus, setDraftStatus] = useState<string>('');
 
-    const activeRound = rounds.find(r => r.id === activeRoundId);
+    // Modal States
+    const [configRound, setConfigRound] = useState<RoundConfig | null>(null);
+    const [deleteRoundConfirmId, setDeleteRoundConfirmId] = useState<string | null>(null);
 
+    // Manual Question Creator Modal State
+    const [manualModalRoundId, setManualModalRoundId] = useState<string | null>(null);
+    const [editingQuestion, setEditingQuestion] = useState<{ roundId: string; question: Question } | null>(null);
+    const [manualQuestionType, setManualQuestionType] = useState<QuestionType>(QuestionType.MCQ);
+    const [manualQuestionText, setManualQuestionText] = useState('');
+    const [manualDifficulty, setManualDifficulty] = useState<QuestionDifficulty>(QuestionDifficulty.MEDIUM);
+    const [manualPoints, setManualPoints] = useState<number>(5);
+    const [manualNegativeMarks, setManualNegativeMarks] = useState<number>(1);
+    const [manualExplanation, setManualExplanation] = useState('');
+    // MCQ specific
+    const [manualOptions, setManualOptions] = useState<string[]>(['', '', '', '']);
+    const [manualCorrectIndex, setManualCorrectIndex] = useState<number>(0);
+    // Coding specific
+    const [manualLanguage, setManualLanguage] = useState<string>('javascript');
+    const [manualStarterCode, setManualStarterCode] = useState('');
+    const [manualConstraints, setManualConstraints] = useState('');
+    const [manualTestCases, setManualTestCases] = useState<TestCase[]>([
+        { input: 'input1', output: 'output1', hidden: false }
+    ]);
+    // Subjective specific
+    const [manualRubric, setManualRubric] = useState('');
+    const [manualWordLimit, setManualWordLimit] = useState<number>(300);
+
+    // AI Generation Modal State
+    const [aiModalRoundId, setAiModalRoundId] = useState<string | null>(null);
+    const [aiTopic, setAiTopic] = useState('React 19, Modern Hooks, Async Rendering & TypeScript');
+    const [aiRole, setAiRole] = useState('Senior Frontend Developer');
+    const [aiDifficulty, setAiDifficulty] = useState<QuestionDifficulty>(QuestionDifficulty.MEDIUM);
+    const [aiCount, setAiCount] = useState<number>(5);
+    const [aiCustomCount, setAiCustomCount] = useState<string>('10');
+    const [aiSelectedTypes, setAiSelectedTypes] = useState<QuestionType[]>([QuestionType.MCQ, QuestionType.CODING]);
+    const [isGeneratingAI, setIsGeneratingAI] = useState(false);
+    const [aiGeneratedQuestions, setAiGeneratedQuestions] = useState<Question[]>([]);
+    const [aiSaveToQuestionBank, setAiSaveToQuestionBank] = useState(true);
+
+    // Question Bank Selector State
+    const [bankModalRoundId, setBankModalRoundId] = useState<string | null>(null);
+    const [bankSearch, setBankSearch] = useState('');
+    const [bankCategory, setBankCategory] = useState<string>('All');
+    const [bankDifficulty, setBankDifficulty] = useState<string>('All');
+    const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
+    const [allBankQuestions, setAllBankQuestions] = useState<Question[]>(FULL_QUESTION_BANK);
+
+    // Load available Question Bank on mount
+    useEffect(() => {
+        const loadBank = async () => {
+            try {
+                const dbQuestions = await db.getQuestions(tenantOrgId);
+                if (dbQuestions && dbQuestions.length > 0) {
+                    // Combine with seed questions
+                    const combined = [...dbQuestions];
+                    FULL_QUESTION_BANK.forEach(fq => {
+                        if (!combined.some(c => c.id === fq.id || c.text === fq.text)) {
+                            combined.push(fq);
+                        }
+                    });
+                    setAllBankQuestions(combined);
+                }
+            } catch (err) {
+                console.error("Error loading question bank:", err);
+            }
+        };
+        loadBank();
+    }, [tenantOrgId]);
+
+    // Check for saved draft
+    useEffect(() => {
+        const draft = loadAssessmentDraft(tenantOrgId);
+        if (draft && draft.title) {
+            setTitle(draft.title || '');
+            setDescription(draft.description || '');
+            setTargetRole(draft.targetRole || 'Full Stack Software Engineer');
+            if (draft.passingScore) setPassingCutoff(draft.passingScore);
+            if (draft.rounds && draft.rounds.length > 0) {
+                setRounds(draft.rounds);
+                setExpandedRoundId(draft.rounds[0].id);
+            }
+            setDraftStatus('Loaded saved draft');
+            setTimeout(() => setDraftStatus(''), 4000);
+        }
+    }, [tenantOrgId]);
+
+    // Live Pipeline Validation
+    const validation = useMemo(() => {
+        return validatePipeline(title, rounds);
+    }, [title, rounds]);
+
+    // Handle autosave / manual draft save
+    const handleSaveDraft = () => {
+        saveAssessmentDraft({
+            title,
+            description,
+            targetRole,
+            passingScore: passingCutoff,
+            securityLevel,
+            rounds
+        }, tenantOrgId);
+        setDraftStatus('Draft saved successfully');
+        setTimeout(() => setDraftStatus(''), 3000);
+    };
+
+    // Round helpers
     const toggleRound = (id: string) => {
         setRounds(prev => prev.map(r => r.id === id ? { ...r, isEnabled: !r.isEnabled } : r));
     };
@@ -29,240 +341,1946 @@ export const CreateAssessment: React.FC = () => {
         setRounds(prev => prev.map(r => r.id === id ? { ...r, ...updates } : r));
     };
 
-    const getRoundIcon = (type: RoundType) => {
-        switch (type) {
-            case RoundType.APTITUDE: return <BrainCircuit className="w-5 h-5 text-indigo-500" />;
-            case RoundType.TECHNICAL: return <FlaskConical className="w-5 h-5 text-blue-500" />;
-            case RoundType.CODING: return <Code className="w-5 h-5 text-purple-500" />;
-            case RoundType.BEHAVIORAL: return <MessagesSquare className="w-5 h-5 text-pink-500" />;
+    const moveRound = (index: number, direction: 'up' | 'down') => {
+        const newRounds = [...rounds];
+        const targetIndex = direction === 'up' ? index - 1 : index + 1;
+        if (targetIndex < 0 || targetIndex >= newRounds.length) return;
+        const temp = newRounds[index];
+        newRounds[index] = newRounds[targetIndex];
+        newRounds[targetIndex] = temp;
+        // Re-assign order
+        newRounds.forEach((r, idx) => r.order = idx + 1);
+        setRounds(newRounds);
+    };
+
+    const handleDeleteRound = (id: string) => {
+        setRounds(prev => {
+            const filtered = prev.filter(r => r.id !== id);
+            filtered.forEach((r, idx) => r.order = idx + 1);
+            return filtered;
+        });
+        setDeleteRoundConfirmId(null);
+        if (expandedRoundId === id) {
+            setExpandedRoundId(rounds.find(r => r.id !== id)?.id || null);
         }
     };
 
-    const handleSave = async () => {
+    const handleDuplicateRound = (round: RoundConfig) => {
+        const duplicated = duplicateRound(round, rounds.length + 1);
+        setRounds(prev => [...prev, duplicated]);
+        setExpandedRoundId(duplicated.id);
+    };
+
+    const handleAddNewRound = (type: RoundType = RoundType.CUSTOM) => {
+        const newRound: RoundConfig = {
+            id: `r_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+            order: rounds.length + 1,
+            title: `New ${type.replace(/_/g, ' ')} Round`,
+            type: type,
+            isEnabled: true,
+            durationMinutes: 30,
+            passingScore: 60,
+            totalMarks: 30,
+            weightage: 20,
+            instructions: 'Read instructions carefully before answering questions.',
+            isMandatory: true,
+            questions: []
+        };
+        setRounds(prev => [...prev, newRound]);
+        setExpandedRoundId(newRound.id);
+    };
+
+    const handleApplyPreset = (presetRounds: RoundConfig[]) => {
+        setRounds(presetRounds.map(r => ({ ...r, id: `r_${Date.now()}_${Math.random().toString(36).substr(2, 6)}` })));
+        setExpandedRoundId(presetRounds[0]?.id || null);
+    };
+
+    // Question deletion & reordering
+    const handleDeleteQuestion = (roundId: string, questionId: string) => {
+        setRounds(prev => prev.map(r => {
+            if (r.id !== roundId) return r;
+            const updatedQs = (r.questions || []).filter(q => q.id !== questionId);
+            return {
+                ...r,
+                questions: updatedQs,
+                totalMarks: updatedQs.reduce((sum, q) => sum + (q.points || 0), 0)
+            };
+        }));
+    };
+
+    const handleMoveQuestion = (roundId: string, questionIndex: number, direction: 'up' | 'down') => {
+        setRounds(prev => prev.map(r => {
+            if (r.id !== roundId || !r.questions) return r;
+            const targetIdx = direction === 'up' ? questionIndex - 1 : questionIndex + 1;
+            if (targetIdx < 0 || targetIdx >= r.questions.length) return r;
+            const qs = [...r.questions];
+            const temp = qs[questionIndex];
+            qs[questionIndex] = qs[targetIdx];
+            qs[targetIdx] = temp;
+            return { ...r, questions: qs };
+        }));
+    };
+
+    // Open Manual Question Modal
+    const openManualQuestionModal = (roundId: string, questionToEdit?: Question) => {
+        setManualModalRoundId(roundId);
+        if (questionToEdit) {
+            setEditingQuestion({ roundId, question: questionToEdit });
+            setManualQuestionType(questionToEdit.type);
+            setManualQuestionText(questionToEdit.text);
+            setManualDifficulty(questionToEdit.difficulty || QuestionDifficulty.MEDIUM);
+            setManualPoints(questionToEdit.points || 5);
+            setManualNegativeMarks(questionToEdit.negativeMarks || 1);
+            setManualExplanation(questionToEdit.explanation || '');
+            setManualOptions(questionToEdit.options || ['', '', '', '']);
+            setManualCorrectIndex(questionToEdit.correctOptionIndex ?? 0);
+            setManualLanguage(questionToEdit.language || 'javascript');
+            setManualStarterCode(questionToEdit.starterCode || '');
+            setManualConstraints(questionToEdit.constraints || '');
+            setManualTestCases(questionToEdit.testCases || [{ input: '1', output: '1', hidden: false }]);
+            setManualRubric(questionToEdit.rubric || '');
+            setManualWordLimit(questionToEdit.wordLimit || 300);
+        } else {
+            setEditingQuestion(null);
+            setManualQuestionType(QuestionType.MCQ);
+            setManualQuestionText('');
+            setManualDifficulty(QuestionDifficulty.MEDIUM);
+            setManualPoints(5);
+            setManualNegativeMarks(1);
+            setManualExplanation('');
+            setManualOptions(['Option A', 'Option B', 'Option C', 'Option D']);
+            setManualCorrectIndex(0);
+            setManualLanguage('javascript');
+            setManualStarterCode('// Write your function here\nfunction solve(input) {\n  \n}');
+            setManualConstraints('Assume valid inputs.');
+            setManualTestCases([{ input: '1', output: '1', hidden: false }]);
+            setManualRubric('Clear explanation of technical concepts and practical implications.');
+            setManualWordLimit(300);
+        }
+    };
+
+    // Save Manual Question
+    const handleSaveManualQuestion = () => {
+        if (!manualModalRoundId || !manualQuestionText.trim()) {
+            alert('Please enter the question prompt.');
+            return;
+        }
+
+        const qId = editingQuestion ? editingQuestion.question.id : `q_manual_${Date.now()}`;
+        const newQuestion: Question = {
+            id: qId,
+            text: manualQuestionText,
+            type: manualQuestionType,
+            difficulty: manualDifficulty,
+            points: Number(manualPoints) || 5,
+            negativeMarks: manualQuestionType === QuestionType.MCQ ? (Number(manualNegativeMarks) || 0) : 0,
+            explanation: manualExplanation,
+            options: manualQuestionType === QuestionType.MCQ ? manualOptions.filter(o => o.trim().length > 0) : undefined,
+            correctOptionIndex: manualQuestionType === QuestionType.MCQ ? manualCorrectIndex : undefined,
+            starterCode: manualQuestionType === QuestionType.CODING ? manualStarterCode : undefined,
+            language: manualQuestionType === QuestionType.CODING ? manualLanguage : undefined,
+            constraints: manualQuestionType === QuestionType.CODING ? manualConstraints : undefined,
+            testCases: manualQuestionType === QuestionType.CODING ? manualTestCases : undefined,
+            rubric: (manualQuestionType === QuestionType.SUBJECTIVE || manualQuestionType === QuestionType.SCENARIO) ? manualRubric : undefined,
+            wordLimit: (manualQuestionType === QuestionType.SUBJECTIVE || manualQuestionType === QuestionType.SCENARIO) ? manualWordLimit : undefined,
+            organizationId: tenantOrgId
+        };
+
+        setRounds(prev => prev.map(r => {
+            if (r.id !== manualModalRoundId) return r;
+            const existingQs = r.questions || [];
+            let updatedQs: Question[];
+            if (editingQuestion) {
+                updatedQs = existingQs.map(q => q.id === editingQuestion.question.id ? newQuestion : q);
+            } else {
+                updatedQs = [...existingQs, newQuestion];
+            }
+            return {
+                ...r,
+                questions: updatedQs,
+                totalMarks: updatedQs.reduce((sum, q) => sum + (q.points || 0), 0)
+            };
+        }));
+
+        setManualModalRoundId(null);
+        setEditingQuestion(null);
+    };
+
+    // Open AI Generator Modal
+    const openAIGeneratorModal = (roundId: string) => {
+        const targetR = rounds.find(r => r.id === roundId);
+        setAiModalRoundId(roundId);
+        setAiGeneratedQuestions([]);
+        if (targetR) {
+            setAiTopic(`${targetR.title}: Core Principles, Edge Cases & Practical Application`);
+            if (targetR.type === RoundType.CODING || targetR.type === RoundType.LIVE_CODING || targetR.type === RoundType.PROGRAMMING) {
+                setAiSelectedTypes([QuestionType.CODING]);
+            } else if (targetR.type === RoundType.SYSTEM_DESIGN || targetR.type === RoundType.BEHAVIORAL) {
+                setAiSelectedTypes([QuestionType.SUBJECTIVE, QuestionType.SCENARIO]);
+            } else {
+                setAiSelectedTypes([QuestionType.MCQ]);
+            }
+        }
+    };
+
+    // Execute Real AI Question Generation
+    const handleRunAIGeneration = async () => {
+        if (!aiTopic.trim()) {
+            alert('Please enter a topic or syllabus for question generation.');
+            return;
+        }
+
+        setIsGeneratingAI(true);
+        try {
+            const countToGen = aiCount === -1 ? (Number(aiCustomCount) || 10) : aiCount;
+            const targetR = rounds.find(r => r.id === aiModalRoundId);
+
+            const generated = await generateAIQuestions({
+                topic: aiTopic,
+                roundType: targetR?.type || RoundType.TECHNICAL_MCQ,
+                targetRole: aiRole,
+                difficulty: aiDifficulty,
+                count: countToGen,
+                questionTypes: aiSelectedTypes
+            });
+
+            setAiGeneratedQuestions(generated);
+        } catch (error: any) {
+            console.error('AI Generation error:', error);
+            alert(`AI Question Generation encountered an issue: ${error.message || 'Please try again.'}`);
+        } finally {
+            setIsGeneratingAI(false);
+        }
+    };
+
+    // Commit AI Generated Questions into Active Round
+    const handleCommitAIQuestions = async () => {
+        if (!aiModalRoundId || aiGeneratedQuestions.length === 0) return;
+
+        setRounds(prev => prev.map(r => {
+            if (r.id !== aiModalRoundId) return r;
+            const existing = r.questions || [];
+            const merged = [...existing, ...aiGeneratedQuestions];
+            return {
+                ...r,
+                questions: merged,
+                totalMarks: merged.reduce((sum, q) => sum + (q.points || 0), 0)
+            };
+        }));
+
+        // If requested, also sync into Question Bank
+        if (aiSaveToQuestionBank) {
+            for (const q of aiGeneratedQuestions) {
+                try {
+                    await db.addQuestion({
+                        ...q,
+                        organizationId: tenantOrgId
+                    });
+                } catch (e) {
+                    console.warn("Failed to sync question to bank:", e);
+                }
+            }
+        }
+
+        setAiModalRoundId(null);
+        setAiGeneratedQuestions([]);
+    };
+
+    // Question Bank Import Handling
+    const openQuestionBankModal = (roundId: string) => {
+        setBankModalRoundId(roundId);
+        setSelectedBankIds([]);
+        setBankSearch('');
+        setBankCategory('All');
+        setBankDifficulty('All');
+    };
+
+    const filteredBankQuestions = useMemo(() => {
+        const targetR = rounds.find(r => r.id === bankModalRoundId);
+        const existingIds = new Set((targetR?.questions || []).map(q => q.id));
+
+        return allBankQuestions.filter(q => {
+            if (bankCategory !== 'All' && q.category !== bankCategory) return false;
+            if (bankDifficulty !== 'All' && q.difficulty !== bankDifficulty) return false;
+            if (bankSearch.trim()) {
+                const searchLower = bankSearch.toLowerCase();
+                const textMatches = q.text.toLowerCase().includes(searchLower);
+                const topicMatches = q.topic?.toLowerCase().includes(searchLower);
+                if (!textMatches && !topicMatches) return false;
+            }
+            return true;
+        }).map(q => ({
+            ...q,
+            isAlreadyAdded: existingIds.has(q.id)
+        }));
+    }, [allBankQuestions, bankCategory, bankDifficulty, bankSearch, bankModalRoundId, rounds]);
+
+    const handleImportSelectedBankQuestions = () => {
+        if (!bankModalRoundId || selectedBankIds.length === 0) return;
+
+        const questionsToAdd = allBankQuestions.filter(q => selectedBankIds.includes(q.id));
+
+        setRounds(prev => prev.map(r => {
+            if (r.id !== bankModalRoundId) return r;
+            const existing = r.questions || [];
+            // Filter duplicates
+            const nonDuplicates = questionsToAdd.filter(qa => !existing.some(e => e.id === qa.id || e.text === qa.text));
+            const merged = [...existing, ...nonDuplicates];
+            return {
+                ...r,
+                questions: merged,
+                totalMarks: merged.reduce((sum, q) => sum + (q.points || 0), 0)
+            };
+        }));
+
+        setBankModalRoundId(null);
+        setSelectedBankIds([]);
+    };
+
+    // Save and Publish Assessment
+    const handlePublishAssessment = async () => {
         if (!title.trim()) {
-            alert("Please enter an assessment title.");
+            alert("Please provide an assessment title before publishing.");
+            setActiveTab('details');
+            return;
+        }
+
+        if (!validation.isValid) {
+            alert(`Cannot publish assessment due to validation errors:\n\n${validation.errors.join('\n')}`);
             return;
         }
 
         setIsSaving(true);
         try {
             const activeRounds = rounds.filter(r => r.isEnabled);
-            const totalDuration = activeRounds.reduce((acc, r) => acc + r.durationMinutes, 0);
+            const totalDuration = activeRounds.reduce((acc, r) => acc + (r.durationMinutes || 0), 0);
+            const totalQuestionsCount = activeRounds.reduce((acc, r) => acc + (r.questions?.length || 0), 0);
 
             const newExam: Exam = {
                 id: `exam-${Date.now()}`,
-                title: title,
-                description: `${activeRounds.length} Rounds Evaluation Process`,
+                title: title.trim(),
+                description: description.trim() || `${activeRounds.length}-Round Comprehensive Assessment`,
+                type: 'Mixed',
+                difficulty: 'Medium',
                 durationMinutes: totalDuration,
-                questionCount: activeRounds.length * 10, // Approximate
+                questionCount: totalQuestionsCount,
                 status: 'PUBLISHED',
-                rounds: activeRounds
+                rounds: activeRounds,
+                securityLevel: securityLevel,
+                passingScore: passingCutoff,
+                targetRole: targetRole,
+                organizationId: tenantOrgId,
+                createdAt: new Date().toISOString()
             };
 
             await db.saveExam(newExam);
 
-            // Log the action
             await db.addLog({
-                actor: 'Admin',
-                action: 'Assessment Created',
-                details: `Created "${title}" with ${activeRounds.length} rounds.`,
-                severity: 'Info'
+                actor: user?.name || 'Administrator',
+                action: 'Assessment Published',
+                details: `Published "${newExam.title}" with ${activeRounds.length} stages and ${totalQuestionsCount} questions.`,
+                severity: 'Info',
+                organizationId: tenantOrgId
             });
 
+            clearAssessmentDraft(tenantOrgId);
             navigate('/dashboard');
-        } catch (error) {
-            console.error(error);
-            alert("Failed to save assessment.");
+        } catch (error: any) {
+            console.error("Publishing error:", error);
+            alert(`Failed to publish assessment: ${error.message || 'Unknown database error'}`);
         } finally {
             setIsSaving(false);
         }
     };
 
+    const getRoundIcon = (type: RoundType) => {
+        switch (type) {
+            case RoundType.APTITUDE: 
+            case RoundType.LOGICAL: 
+            case RoundType.VERBAL: 
+                return <BrainCircuit className="w-4 h-4 text-blue-600" />;
+            case RoundType.TECHNICAL_MCQ: 
+            case RoundType.TECHNICAL: 
+                return <FlaskConical className="w-4 h-4 text-teal-600" />;
+            case RoundType.CODING: 
+            case RoundType.LIVE_CODING: 
+            case RoundType.PROGRAMMING: 
+                return <Code className="w-4 h-4 text-purple-600" />;
+            case RoundType.DATABASE_SQL: 
+                return <Database className="w-4 h-4 text-emerald-600" />;
+            case RoundType.SYSTEM_DESIGN: 
+                return <Layers className="w-4 h-4 text-indigo-600" />;
+            case RoundType.BEHAVIORAL: 
+            case RoundType.HR_INTERVIEW: 
+                return <MessagesSquare className="w-4 h-4 text-amber-600" />;
+            default: 
+                return <Sliders className="w-4 h-4 text-slate-600" />;
+        }
+    };
+
     return (
-        <div className="bg-gray-50 min-h-full p-8 font-sans relative">
-            {/* Modal Overlay */}
-            {activeRound && (
-                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-6 animate-scale-up">
-                        <div className="flex justify-between items-center mb-6">
-                            <h3 className="text-lg font-bold text-gray-900">Configure {activeRound.title}</h3>
-                            <Button size="sm" variant="ghost" onClick={() => setActiveRoundId(null)}>
-                                <Loader2 className="w-4 h-4 hidden" /> {/* Dummy to keep imports valid if removed */}
-                                ✕
+        <div className="bg-slate-50 min-h-screen font-sans text-slate-900 pb-16">
+            {/* Top Fixed Header */}
+            <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-xs">
+                            <Sparkles className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <h1 className="text-base font-bold text-slate-900">
+                                    Assessment Pipeline Builder
+                                </h1>
+                                <span className="text-[11px] font-semibold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200">
+                                    Enterprise Dynamic
+                                </span>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                                Multi-stage rounds, AI question generator & proctored delivery
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                        {draftStatus && (
+                            <span className="text-xs text-emerald-600 font-medium flex items-center gap-1 mr-2">
+                                <Check className="w-3.5 h-3.5" /> {draftStatus}
+                            </span>
+                        )}
+                        <Button 
+                            variant="secondary" 
+                            size="sm" 
+                            onClick={handleSaveDraft}
+                            className="text-xs"
+                        >
+                            <Save className="w-3.5 h-3.5 mr-1 text-slate-500" /> Save Draft
+                        </Button>
+                        <Button 
+                            variant="secondary" 
+                            size="sm" 
+                            onClick={() => navigate('/dashboard')} 
+                            className="text-xs"
+                        >
+                            Cancel
+                        </Button>
+                        <Button 
+                            variant="primary" 
+                            size="sm" 
+                            onClick={handlePublishAssessment}
+                            disabled={isSaving}
+                            className="text-xs shadow-xs"
+                        >
+                            {isSaving ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />}
+                            Publish Assessment
+                        </Button>
+                    </div>
+                </div>
+
+                {/* Sub-Tabs Navigation */}
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-6 text-xs font-semibold border-t border-slate-100">
+                    <button
+                        onClick={() => setActiveTab('details')}
+                        className={`py-3 flex items-center gap-1.5 border-b-2 transition-colors ${
+                            activeTab === 'details' 
+                                ? 'border-blue-600 text-blue-600' 
+                                : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                    >
+                        <span>1. Overview & Role</span>
+                    </button>
+                    <button
+                        onClick={() => setActiveTab('rounds')}
+                        className={`py-3 flex items-center gap-1.5 border-b-2 transition-colors ${
+                            activeTab === 'rounds' 
+                                ? 'border-blue-600 text-blue-600' 
+                                : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                    >
+                        <span>2. Dynamic Pipeline & Questions</span>
+                        <span className="ml-1 bg-blue-100 text-blue-700 rounded-full px-1.5 py-0.2 text-[10px]">
+                            {rounds.filter(r => r.isEnabled).length} active
+                        </span>
+                    </button>
+                    <button
+                        onClick={() => setActiveTab('proctoring')}
+                        className={`py-3 flex items-center gap-1.5 border-b-2 transition-colors ${
+                            activeTab === 'proctoring' 
+                                ? 'border-blue-600 text-blue-600' 
+                                : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                    >
+                        <span>3. Proctoring & Integrity</span>
+                    </button>
+                    <button
+                        onClick={() => setActiveTab('review')}
+                        className={`py-3 flex items-center gap-1.5 border-b-2 transition-colors ${
+                            activeTab === 'review' 
+                                ? 'border-blue-600 text-blue-600' 
+                                : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                    >
+                        <span>4. Review & Checklist</span>
+                        {validation.errors.length > 0 && (
+                            <span className="ml-1 bg-red-100 text-red-700 rounded-full px-1.5 py-0.2 text-[10px]">
+                                {validation.errors.length}
+                            </span>
+                        )}
+                    </button>
+                </div>
+            </header>
+
+            {/* Main Content Layout */}
+            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    
+                    {/* Left 2 Columns: Active Tab Panel */}
+                    <div className="lg:col-span-2 space-y-6">
+
+                        {/* TAB 1: DETAILS */}
+                        {activeTab === 'details' && (
+                            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+                                <div>
+                                    <h2 className="text-lg font-bold text-slate-900 tracking-tight">Assessment Overview</h2>
+                                    <p className="text-xs text-slate-500 mt-1">Specify title, target job profile, and overarching qualification criteria.</p>
+                                </div>
+
+                                <div className="space-y-4 text-xs">
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1.5">
+                                            Assessment Title <span className="text-red-500">*</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={title}
+                                            onChange={(e) => setTitle(e.target.value)}
+                                            placeholder="e.g. Senior Full-Stack Engineer Hiring Drive 2026"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="block font-semibold text-slate-700 mb-1.5">
+                                                Target Role / Designation
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={targetRole}
+                                                onChange={(e) => setTargetRole(e.target.value)}
+                                                placeholder="e.g. Senior Frontend Developer"
+                                                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className="block font-semibold text-slate-700 mb-1.5">
+                                                Overall Qualification Cutoff (%)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={100}
+                                                value={passingCutoff}
+                                                onChange={(e) => setPassingCutoff(Number(e.target.value))}
+                                                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1.5">
+                                            Candidate Instructions / Scope
+                                        </label>
+                                        <textarea
+                                            rows={4}
+                                            value={description}
+                                            onChange={(e) => setDescription(e.target.value)}
+                                            placeholder="Provide instructions regarding assessment guidelines, allowed libraries, proctoring requirements, and submission rules..."
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        />
+                                    </div>
+
+                                    <div className="pt-4 border-t border-slate-100 flex justify-end">
+                                        <Button variant="primary" size="sm" onClick={() => setActiveTab('rounds')}>
+                                            Proceed to Round Architecture <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* TAB 2: DYNAMIC ROUNDS & QUESTIONS */}
+                        {activeTab === 'rounds' && (
+                            <div className="space-y-6">
+                                {/* Presets Bar */}
+                                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+                                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                                            <Wand2 className="w-3.5 h-3.5 text-blue-600" /> Pipeline Templates
+                                        </span>
+                                        <span className="text-[11px] text-slate-500">
+                                            Quickly scaffold industry-standard assessment workflows
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                        {ROUND_PRESETS.map((p, idx) => (
+                                            <button
+                                                key={idx}
+                                                onClick={() => handleApplyPreset(p.rounds)}
+                                                className="text-left p-3 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition-all text-xs"
+                                            >
+                                                <p className="font-bold text-slate-900">{p.label}</p>
+                                                <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{p.description}</p>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Rounds Header */}
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <h2 className="text-base font-bold text-slate-900">
+                                            Assessment Rounds ({rounds.length})
+                                        </h2>
+                                        <p className="text-xs text-slate-500">
+                                            Add custom rounds, reorder stages, and configure questions.
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            onClick={() => handleAddNewRound(RoundType.TECHNICAL_MCQ)}
+                                            className="text-xs"
+                                        >
+                                            <Plus className="w-3.5 h-3.5 mr-1 text-blue-600" /> Add Round
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                {/* Rounds List */}
+                                <div className="space-y-4">
+                                    {rounds.map((round, index) => {
+                                        const isExpanded = expandedRoundId === round.id;
+                                        const qCount = round.questions?.length || 0;
+                                        const computedMarks = round.questions?.reduce((sum, q) => sum + (q.points || 0), 0) || round.totalMarks;
+
+                                        return (
+                                            <div
+                                                key={round.id}
+                                                className={`rounded-2xl border transition-all overflow-hidden ${
+                                                    !round.isEnabled 
+                                                        ? 'bg-slate-50/60 border-slate-200 opacity-60' 
+                                                        : isExpanded 
+                                                            ? 'bg-white border-blue-400 shadow-md ring-1 ring-blue-500/10' 
+                                                            : 'bg-white border-slate-200 shadow-xs'
+                                                }`}
+                                            >
+                                                {/* Round Card Header */}
+                                                <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <button
+                                                                disabled={index === 0}
+                                                                onClick={() => moveRound(index, 'up')}
+                                                                className="text-slate-400 hover:text-slate-700 disabled:opacity-30 p-0.5"
+                                                                title="Move Up"
+                                                            >
+                                                                <ChevronUp className="w-3.5 h-3.5" />
+                                                            </button>
+                                                            <button
+                                                                disabled={index === rounds.length - 1}
+                                                                onClick={() => moveRound(index, 'down')}
+                                                                className="text-slate-400 hover:text-slate-700 disabled:opacity-30 p-0.5"
+                                                                title="Move Down"
+                                                            >
+                                                                <ChevronDown className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        </div>
+
+                                                        <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center font-bold text-xs text-slate-700">
+                                                            {index + 1}
+                                                        </div>
+
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-2 mb-0.5">
+                                                                {getRoundIcon(round.type)}
+                                                                <h3 className="font-bold text-slate-900 text-sm truncate">
+                                                                    {round.title}
+                                                                </h3>
+                                                                <span className="text-[10px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
+                                                                    {round.type.replace(/_/g, ' ')}
+                                                                </span>
+                                                            </div>
+
+                                                            <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                                                                <span className="flex items-center gap-1">
+                                                                    <Clock className="w-3 h-3 text-slate-400" /> {round.durationMinutes}m
+                                                                </span>
+                                                                <span>•</span>
+                                                                <span>Cutoff: {round.passingScore}%</span>
+                                                                <span>•</span>
+                                                                <span className="font-semibold text-blue-700">
+                                                                    {qCount} Questions ({computedMarks} Marks)
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-2">
+                                                        {/* Enable/Disable Toggle */}
+                                                        <button
+                                                            onClick={() => toggleRound(round.id)}
+                                                            className={`w-9 h-5 rounded-full p-0.5 transition-colors ${
+                                                                round.isEnabled ? 'bg-blue-600' : 'bg-slate-300'
+                                                            }`}
+                                                            title={round.isEnabled ? 'Round Enabled' : 'Round Disabled'}
+                                                        >
+                                                            <div className={`w-4 h-4 bg-white rounded-full shadow-xs transform transition-transform ${
+                                                                round.isEnabled ? 'translate-x-4' : ''
+                                                            }`} />
+                                                        </button>
+
+                                                        {/* Duplicate */}
+                                                        <button
+                                                            onClick={() => handleDuplicateRound(round)}
+                                                            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                                                            title="Duplicate Round"
+                                                        >
+                                                            <Copy className="w-4 h-4" />
+                                                        </button>
+
+                                                        {/* Configure Settings */}
+                                                        <button
+                                                            onClick={() => setConfigRound(round)}
+                                                            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                                                            title="Configure Round Settings"
+                                                        >
+                                                            <SettingsIcon className="w-4 h-4" />
+                                                        </button>
+
+                                                        {/* Delete */}
+                                                        <button
+                                                            onClick={() => setDeleteRoundConfirmId(round.id)}
+                                                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                                            title="Delete Round"
+                                                        >
+                                                            <Trash2 className="w-4 h-4" />
+                                                        </button>
+
+                                                        {/* Expand / Collapse Tray */}
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            onClick={() => setExpandedRoundId(isExpanded ? null : round.id)}
+                                                            className="text-xs ml-1"
+                                                        >
+                                                            {isExpanded ? 'Hide Questions' : `Manage Questions (${qCount})`}
+                                                        </Button>
+                                                    </div>
+                                                </div>
+
+                                                {/* Expanded Question Management Tray */}
+                                                {isExpanded && (
+                                                    <div className="border-t border-slate-100 bg-slate-50/50 p-5 space-y-4">
+                                                        {/* Actions Toolbar */}
+                                                        <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+                                                            <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                                                                <FileCode className="w-4 h-4 text-blue-600" />
+                                                                Questions for {round.title} ({qCount})
+                                                            </span>
+
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <Button
+                                                                    variant="primary"
+                                                                    size="sm"
+                                                                    onClick={() => openAIGeneratorModal(round.id)}
+                                                                    className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs"
+                                                                >
+                                                                    <Sparkles className="w-3.5 h-3.5 mr-1" />
+                                                                    ⚡ AI Question Generator
+                                                                </Button>
+
+                                                                <Button
+                                                                    variant="secondary"
+                                                                    size="sm"
+                                                                    onClick={() => openQuestionBankModal(round.id)}
+                                                                    className="text-xs"
+                                                                >
+                                                                    <BookOpen className="w-3.5 h-3.5 mr-1 text-slate-500" />
+                                                                    Question Bank
+                                                                </Button>
+
+                                                                <Button
+                                                                    variant="secondary"
+                                                                    size="sm"
+                                                                    onClick={() => openManualQuestionModal(round.id)}
+                                                                    className="text-xs"
+                                                                >
+                                                                    <Plus className="w-3.5 h-3.5 mr-1 text-slate-500" />
+                                                                    Manual Question
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+
+                                                        {/* Question Items */}
+                                                        {qCount === 0 ? (
+                                                            <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center">
+                                                                <AlertCircle className="w-8 h-8 text-amber-500 mx-auto mb-2" />
+                                                                <h4 className="text-sm font-bold text-slate-800">No questions in this round yet</h4>
+                                                                <p className="text-xs text-slate-500 max-w-md mx-auto mt-1 mb-4">
+                                                                    Use our AI Question Generator to draft 5–30 questions instantly, import from the Question Bank, or create questions manually.
+                                                                </p>
+                                                                <div className="flex justify-center gap-2">
+                                                                    <Button 
+                                                                        variant="primary" 
+                                                                        size="sm" 
+                                                                        onClick={() => openAIGeneratorModal(round.id)}
+                                                                        className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                                                                    >
+                                                                        <Sparkles className="w-3.5 h-3.5 mr-1" /> Generate with AI
+                                                                    </Button>
+                                                                    <Button 
+                                                                        variant="secondary" 
+                                                                        size="sm" 
+                                                                        onClick={() => openQuestionBankModal(round.id)}
+                                                                        className="text-xs"
+                                                                    >
+                                                                        <BookOpen className="w-3.5 h-3.5 mr-1" /> Browse Bank
+                                                                    </Button>
+                                                                </div>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="space-y-2.5">
+                                                                {round.questions?.map((q, qIdx) => (
+                                                                    <div
+                                                                        key={q.id}
+                                                                        className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs hover:border-slate-300 transition-all flex items-start justify-between gap-3 text-xs"
+                                                                    >
+                                                                        <div className="flex items-start gap-2.5 min-w-0">
+                                                                            <span className="w-5 h-5 rounded-md bg-slate-100 flex items-center justify-center font-bold text-[10px] text-slate-600 shrink-0 mt-0.5">
+                                                                                {qIdx + 1}
+                                                                            </span>
+
+                                                                            <div className="min-w-0 space-y-1">
+                                                                                <div className="flex items-center gap-2">
+                                                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                                                                                        q.type === QuestionType.CODING 
+                                                                                            ? 'bg-purple-100 text-purple-700' 
+                                                                                            : q.type === QuestionType.SUBJECTIVE || q.type === QuestionType.SCENARIO 
+                                                                                                ? 'bg-amber-100 text-amber-700' 
+                                                                                                : 'bg-blue-100 text-blue-700'
+                                                                                    }`}>
+                                                                                        {q.type}
+                                                                                    </span>
+
+                                                                                    <span className="text-[10px] text-slate-500 font-medium bg-slate-100 px-1.5 py-0.5 rounded">
+                                                                                        {q.difficulty || 'Medium'}
+                                                                                    </span>
+
+                                                                                    <span className="font-bold text-slate-800">
+                                                                                        {q.points} Points
+                                                                                    </span>
+
+                                                                                    {q.negativeMarks ? (
+                                                                                        <span className="text-[10px] text-red-600 font-medium">
+                                                                                            (-{q.negativeMarks} neg)
+                                                                                        </span>
+                                                                                    ) : null}
+                                                                                </div>
+
+                                                                                <p className="text-slate-900 font-medium text-xs leading-relaxed">
+                                                                                    {q.text}
+                                                                                </p>
+
+                                                                                {/* Options Preview for MCQ */}
+                                                                                {q.type === QuestionType.MCQ && q.options && (
+                                                                                    <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px] text-slate-600">
+                                                                                        {q.options.map((opt, oIdx) => (
+                                                                                            <span
+                                                                                                key={oIdx}
+                                                                                                className={`px-2 py-1 rounded truncate ${
+                                                                                                    oIdx === q.correctOptionIndex 
+                                                                                                        ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200' 
+                                                                                                        : 'bg-slate-50 text-slate-600'
+                                                                                                }`}
+                                                                                            >
+                                                                                                {String.fromCharCode(65 + oIdx)}. {opt}
+                                                                                            </span>
+                                                                                        ))}
+                                                                                    </div>
+                                                                                )}
+
+                                                                                {/* Coding Details */}
+                                                                                {q.type === QuestionType.CODING && (
+                                                                                    <div className="text-[11px] text-slate-500 flex items-center gap-3 pt-0.5">
+                                                                                        <span>Language: <strong className="text-slate-700">{q.language || 'JS/Python'}</strong></span>
+                                                                                        <span>Test Cases: <strong className="text-slate-700">{q.testCases?.length || 2}</strong></span>
+                                                                                    </div>
+                                                                                )}
+                                                                            </div>
+                                                                        </div>
+
+                                                                        <div className="flex items-center gap-1 shrink-0">
+                                                                            <button
+                                                                                disabled={qIdx === 0}
+                                                                                onClick={() => handleMoveQuestion(round.id, qIdx, 'up')}
+                                                                                className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30"
+                                                                                title="Move Up"
+                                                                            >
+                                                                                <ChevronUp className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                            <button
+                                                                                disabled={qIdx === (round.questions?.length || 1) - 1}
+                                                                                onClick={() => handleMoveQuestion(round.id, qIdx, 'down')}
+                                                                                className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30"
+                                                                                title="Move Down"
+                                                                            >
+                                                                                <ChevronDown className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                            <button
+                                                                                onClick={() => openManualQuestionModal(round.id, q)}
+                                                                                className="p-1 text-slate-400 hover:text-blue-600"
+                                                                                title="Edit Question"
+                                                                            >
+                                                                                <SettingsIcon className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                            <button
+                                                                                onClick={() => handleDeleteQuestion(round.id, q.id)}
+                                                                                className="p-1 text-slate-400 hover:text-red-600"
+                                                                                title="Delete Question"
+                                                                            >
+                                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                        </div>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* TAB 3: PROCTORING & INTEGRITY */}
+                        {activeTab === 'proctoring' && (
+                            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+                                <div>
+                                    <h2 className="text-lg font-bold text-slate-900 tracking-tight">Proctoring & Integrity Safeguards</h2>
+                                    <p className="text-xs text-slate-500 mt-1">Configure automated real-time deterrence, gaze detection, and violation cutoffs.</p>
+                                </div>
+
+                                <div className="space-y-4 text-xs">
+                                    <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 flex items-start gap-3">
+                                        <Shield className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+                                        <div>
+                                            <h4 className="font-bold text-slate-900">VisionGuard Live Biometric Monitoring</h4>
+                                            <p className="text-slate-500 text-[11px] mt-0.5">
+                                                Enforces active single-face presence, detects multi-face anomalies, and flags periodic gaze deflection.
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                                        <div>
+                                            <label className="block font-semibold text-slate-700 mb-1.5">
+                                                Proctoring Security Profile
+                                            </label>
+                                            <select
+                                                value={securityLevel}
+                                                onChange={(e: any) => setSecurityLevel(e.target.value)}
+                                                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            >
+                                                <option value="high">High (Webcam + Gaze + Strict Fullscreen + Clipboard Block)</option>
+                                                <option value="medium">Medium (Webcam + Tab Switching Alerts)</option>
+                                                <option value="low">Low (Standard Practice Mode / Honor Code)</option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label className="block font-semibold text-slate-700 mb-1.5">
+                                                Max Allowed Tab Switches Before Auto-Submit
+                                            </label>
+                                            <input
+                                                type="number"
+                                                defaultValue={3}
+                                                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* TAB 4: REVIEW & CHECKLIST */}
+                        {activeTab === 'review' && (
+                            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+                                <div>
+                                    <h2 className="text-lg font-bold text-slate-900 tracking-tight">Review Pipeline & Readiness</h2>
+                                    <p className="text-xs text-slate-500 mt-1">Review the complete assessment schedule prior to publishing.</p>
+                                </div>
+
+                                <div className="space-y-4 text-xs">
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                                            <span className="text-[11px] text-slate-500">Active Stages</span>
+                                            <p className="text-base font-bold text-slate-900 mt-0.5">{validation.stats.activeRoundsCount}</p>
+                                        </div>
+                                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                                            <span className="text-[11px] text-slate-500">Total Questions</span>
+                                            <p className="text-base font-bold text-slate-900 mt-0.5">{validation.stats.totalQuestions}</p>
+                                        </div>
+                                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                                            <span className="text-[11px] text-slate-500">Total Marks</span>
+                                            <p className="text-base font-bold text-slate-900 mt-0.5">{validation.stats.totalMarks}</p>
+                                        </div>
+                                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                                            <span className="text-[11px] text-slate-500">Total Duration</span>
+                                            <p className="text-base font-bold text-slate-900 mt-0.5">{validation.stats.totalDuration} mins</p>
+                                        </div>
+                                    </div>
+
+                                    {/* Warnings / Errors */}
+                                    {validation.errors.length > 0 && (
+                                        <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-800 space-y-1">
+                                            <h4 className="font-bold flex items-center gap-1.5">
+                                                <AlertCircle className="w-4 h-4 text-red-600" />
+                                                Action Required Before Publishing:
+                                            </h4>
+                                            <ul className="list-disc list-inside space-y-0.5 pl-2 text-[11px]">
+                                                {validation.errors.map((err, idx) => (
+                                                    <li key={idx}>{err}</li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    )}
+
+                                    {validation.warnings.length > 0 && (
+                                        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 space-y-1">
+                                            <h4 className="font-bold flex items-center gap-1.5">
+                                                <AlertCircle className="w-4 h-4 text-amber-600" />
+                                                Pipeline Warnings:
+                                            </h4>
+                                            <ul className="list-disc list-inside space-y-0.5 pl-2 text-[11px]">
+                                                {validation.warnings.map((warn, idx) => (
+                                                    <li key={idx}>{warn}</li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                    </div>
+
+                    {/* Right Column: Live Sticky Pipeline Summary */}
+                    <div className="space-y-6">
+                        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs sticky top-24 text-xs space-y-5">
+                            <div>
+                                <h3 className="font-bold text-slate-900 text-sm">Pipeline Live Summary</h3>
+                                <p className="text-[11px] text-slate-500 mt-0.5">Real-time candidate journey progression</p>
+                            </div>
+
+                            {/* Sequential Stages Flow */}
+                            <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                                {rounds.filter(r => r.isEnabled).map((r, i, arr) => {
+                                    const qCount = r.questions?.length || 0;
+                                    const computedMarks = r.questions?.reduce((sum, q) => sum + (q.points || 0), 0) || r.totalMarks;
+
+                                    return (
+                                        <div key={r.id}>
+                                            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3">
+                                                <div className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0">
+                                                    {i + 1}
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="font-bold text-slate-900 truncate">{r.title}</p>
+                                                    <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                                                        <span>{r.durationMinutes}m</span>
+                                                        <span>•</span>
+                                                        <span>{qCount} Questions</span>
+                                                        <span>•</span>
+                                                        <span>{computedMarks} pts</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            {i < arr.length - 1 && (
+                                                <div className="flex justify-center py-1">
+                                                    <ArrowRight className="w-3.5 h-3.5 text-slate-300 rotate-90" />
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+
+                                {rounds.filter(r => r.isEnabled).length === 0 && (
+                                    <div className="text-center py-8 text-slate-400">
+                                        No active stages configured.
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Aggregates Breakdown */}
+                            <div className="pt-4 border-t border-slate-100 space-y-2 text-xs">
+                                <div className="flex justify-between">
+                                    <span className="text-slate-500">Total Stages:</span>
+                                    <span className="font-bold text-slate-900">{validation.stats.activeRoundsCount} of {rounds.length}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-500">Total Questions:</span>
+                                    <span className="font-bold text-slate-900">{validation.stats.totalQuestions} questions</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-500">Total Marks:</span>
+                                    <span className="font-bold text-slate-900">{validation.stats.totalMarks} marks</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-500">Total Duration:</span>
+                                    <span className="font-bold text-slate-900">{validation.stats.totalDuration} minutes</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-500">Security Mode:</span>
+                                    <span className="font-bold text-blue-600 uppercase text-[11px]">{securityLevel} Integrity</span>
+                                </div>
+                            </div>
+
+                            {/* Publish CTA Button */}
+                            <div className="pt-4 border-t border-slate-100">
+                                <Button
+                                    variant="primary"
+                                    onClick={handlePublishAssessment}
+                                    disabled={isSaving}
+                                    className="w-full text-xs shadow-xs"
+                                >
+                                    {isSaving ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-1.5" />}
+                                    Publish Assessment
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            {/* MODAL: Configure Round Settings */}
+            {configRound && (
+                <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 border border-slate-200">
+                        <div className="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
+                            <h3 className="text-base font-bold text-slate-900">
+                                Configure Stage: {configRound.title}
+                            </h3>
+                            <button onClick={() => setConfigRound(null)} className="text-slate-400 hover:text-slate-600">
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+
+                        <div className="space-y-4 text-xs">
+                            <div>
+                                <label className="block font-semibold text-slate-700 mb-1">Round Title</label>
+                                <input
+                                    type="text"
+                                    value={configRound.title}
+                                    onChange={(e) => updateRoundConfig(configRound.id, { title: e.target.value })}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Round Type</label>
+                                    <select
+                                        value={configRound.type}
+                                        onChange={(e: any) => updateRoundConfig(configRound.id, { type: e.target.value })}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    >
+                                        <option value={RoundType.APTITUDE}>Aptitude & Quantitative</option>
+                                        <option value={RoundType.LOGICAL}>Logical Reasoning</option>
+                                        <option value={RoundType.VERBAL}>Verbal Ability</option>
+                                        <option value={RoundType.TECHNICAL_MCQ}>Technical Core MCQ</option>
+                                        <option value={RoundType.LIVE_CODING}>Live Algorithmic Coding</option>
+                                        <option value={RoundType.PROGRAMMING}>Programming Foundations</option>
+                                        <option value={RoundType.DATABASE_SQL}>Database & SQL Querying</option>
+                                        <option value={RoundType.SYSTEM_DESIGN}>System Architecture & Design</option>
+                                        <option value={RoundType.BEHAVIORAL}>Behavioral & Leadership</option>
+                                        <option value={RoundType.HR_INTERVIEW}>HR Screening Interview</option>
+                                        <option value={RoundType.DESCRIPTIVE}>Subjective & Descriptive</option>
+                                        <option value={RoundType.CUSTOM}>Custom Specialized Round</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Duration (minutes)</label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        value={configRound.durationMinutes}
+                                        onChange={(e) => updateRoundConfig(configRound.id, { durationMinutes: Number(e.target.value) })}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Passing Cutoff (%)</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={100}
+                                        value={configRound.passingScore}
+                                        onChange={(e) => updateRoundConfig(configRound.id, { passingScore: Number(e.target.value) })}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Final Score Weight (%)</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={100}
+                                        value={configRound.weightage}
+                                        onChange={(e) => updateRoundConfig(configRound.id, { weightage: Number(e.target.value) })}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block font-semibold text-slate-700 mb-1">Stage Instructions</label>
+                                <textarea
+                                    rows={3}
+                                    value={configRound.instructions || ''}
+                                    onChange={(e) => updateRoundConfig(configRound.id, { instructions: e.target.value })}
+                                    placeholder="Instructions displayed to candidates before starting this round..."
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="mt-6 flex justify-end">
+                            <Button variant="primary" size="sm" onClick={() => setConfigRound(null)}>
+                                Save & Done
                             </Button>
-                        </div>
-
-                        <div className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Duration (minutes)</label>
-                                <input
-                                    type="number"
-                                    value={activeRound.durationMinutes}
-                                    onChange={(e) => updateRoundConfig(activeRound.id, { durationMinutes: Number(e.target.value) })}
-                                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Passing Score (%)</label>
-                                <input
-                                    type="number"
-                                    value={activeRound.passingScore}
-                                    onChange={(e) => updateRoundConfig(activeRound.id, { passingScore: Number(e.target.value) })}
-                                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Weightage (%)</label>
-                                <input
-                                    type="number"
-                                    value={activeRound.weightage}
-                                    onChange={(e) => updateRoundConfig(activeRound.id, { weightage: Number(e.target.value) })}
-                                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="mt-6 flex justify-end gap-3">
-                            <Button variant="secondary" onClick={() => setActiveRoundId(null)}>Done</Button>
                         </div>
                     </div>
                 </div>
             )}
 
-            <div className="max-w-5xl mx-auto">
-                <div className="flex justify-between items-center mb-8">
-                    <div>
-                        <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Create Assessment Pipeline</h1>
-                        <p className="text-gray-500 mt-1">Design a multi-stage evaluation process.</p>
-                    </div>
-                    <div className="flex gap-3">
-                        <Button variant="secondary" onClick={() => navigate('/dashboard')}>Cancel</Button>
-                        <Button onClick={handleSave} disabled={isSaving} className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/30">
-                            {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
-                            Publish Pipeline
-                        </Button>
+            {/* MODAL: Delete Round Confirmation */}
+            {deleteRoundConfirmId && (
+                <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 border border-slate-200 text-center">
+                        <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-3">
+                            <Trash2 className="w-6 h-6" />
+                        </div>
+                        <h3 className="font-bold text-slate-900 text-base">Delete Assessment Round?</h3>
+                        <p className="text-xs text-slate-500 mt-1 mb-6">
+                            This will remove the round and all attached questions from this pipeline.
+                        </p>
+                        <div className="flex justify-center gap-3">
+                            <Button variant="secondary" size="sm" onClick={() => setDeleteRoundConfirmId(null)}>
+                                Cancel
+                            </Button>
+                            <Button 
+                                variant="primary" 
+                                size="sm" 
+                                onClick={() => handleDeleteRound(deleteRoundConfirmId)}
+                                className="bg-red-600 hover:bg-red-700 text-white"
+                            >
+                                Delete Round
+                            </Button>
+                        </div>
                     </div>
                 </div>
+            )}
 
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    {/* Left: Configuration */}
-                    <div className="lg:col-span-2 space-y-6">
-
-                        {/* Basic Info */}
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                            <label className="block text-sm font-semibold text-gray-700 mb-2">Assessment Title</label>
-                            <input
-                                value={title}
-                                onChange={(e) => setTitle(e.target.value)}
-                                placeholder="e.g. Senior Full Stack Engineer Hiring 2024"
-                                className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-indigo-500 outline-none text-lg font-medium"
-                            />
+            {/* MODAL: AI Question Generator Workspace */}
+            {aiModalRoundId && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl my-8 border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+                        {/* Header */}
+                        <div className="p-6 border-b border-slate-200 flex items-center justify-between bg-gradient-to-r from-blue-50 to-indigo-50/50">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+                                    <Sparkles className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                                        AI Question Generator
+                                    </h3>
+                                    <p className="text-xs text-slate-600">
+                                        Synthesize real, curriculum-grounded assessment questions for {rounds.find(r => r.id === aiModalRoundId)?.title}
+                                    </p>
+                                </div>
+                            </div>
+                            <button onClick={() => setAiModalRoundId(null)} className="text-slate-400 hover:text-slate-600">
+                                <X className="w-5 h-5" />
+                            </button>
                         </div>
 
-                        {/* Rounds Pipeline */}
-                        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                            <div className="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
-                                <h3 className="font-bold text-gray-800 flex items-center gap-2">
-                                    <GripVertical className="w-4 h-4 text-gray-400" /> Evaluation Stages
-                                </h3>
-                                <Button size="sm" variant="ghost" className="text-indigo-600">
-                                    <Plus className="w-4 h-4 mr-1" /> Add Round
-                                </Button>
-                            </div>
+                        {/* Modal Body */}
+                        <div className="p-6 overflow-y-auto space-y-5 text-xs flex-1">
+                            {/* Generation Parameters */}
+                            <div className="space-y-4 bg-slate-50/80 p-4 rounded-xl border border-slate-200">
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">
+                                        Topic / Syllabus / Technology Stack <span className="text-red-500">*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={aiTopic}
+                                        onChange={(e) => setAiTopic(e.target.value)}
+                                        placeholder="e.g. React 19, Hooks, Redux Toolkit, Context API & Web Performance"
+                                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    />
+                                </div>
 
-                            <div className="divide-y divide-gray-100">
-                                {rounds.map((round, index) => (
-                                    <div key={round.id} className={`p-5 transition-all ${!round.isEnabled ? 'opacity-50 bg-gray-50' : 'bg-white hover:bg-gray-50/50'}`}>
-                                        <div className="flex items-center gap-4">
-                                            <div className="flex-shrink-0 w-8 h-8 flex items-center justify-center bg-gray-100 rounded text-gray-400 font-bold text-sm">
-                                                {index + 1}
-                                            </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1">Target Seniority / Role</label>
+                                        <input
+                                            type="text"
+                                            value={aiRole}
+                                            onChange={(e) => setAiRole(e.target.value)}
+                                            placeholder="e.g. Senior Frontend Engineer"
+                                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        />
+                                    </div>
 
-                                            <div className="flex-1">
-                                                <div className="flex items-center gap-3 mb-1">
-                                                    {getRoundIcon(round.type)}
-                                                    <h4 className="font-bold text-gray-900 text-lg">{round.title}</h4>
-                                                    {!round.isEnabled && <span className="bg-gray-200 text-gray-500 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Disabled</span>}
-                                                </div>
-                                                <div className="text-sm text-gray-500 flex gap-4">
-                                                    <span>{round.durationMinutes} mins</span>
-                                                    <span>•</span>
-                                                    <span>Pass Score: {round.passingScore}%</span>
-                                                    <span>•</span>
-                                                    <span>Weightage: {round.weightage}%</span>
-                                                </div>
-                                            </div>
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1">Difficulty</label>
+                                        <select
+                                            value={aiDifficulty}
+                                            onChange={(e: any) => setAiDifficulty(e.target.value)}
+                                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        >
+                                            <option value={QuestionDifficulty.EASY}>Easy / Fundamentals</option>
+                                            <option value={QuestionDifficulty.MEDIUM}>Medium / Standard</option>
+                                            <option value={QuestionDifficulty.HARD}>Hard / Senior Architecture</option>
+                                        </select>
+                                    </div>
 
-                                            <div className="flex items-center gap-2">
-                                                {/* Toggle Switch */}
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1">Question Count</label>
+                                        <div className="flex gap-1.5">
+                                            {[1, 5, 10, 20, 30].map(cnt => (
                                                 <button
-                                                    onClick={() => toggleRound(round.id)}
-                                                    className={`w-12 h-6 rounded-full p-1 transition-colors ${round.isEnabled ? 'bg-indigo-600' : 'bg-gray-300'}`}
+                                                    key={cnt}
+                                                    type="button"
+                                                    onClick={() => setAiCount(cnt)}
+                                                    className={`px-2.5 py-1.5 rounded-lg border font-semibold transition-all ${
+                                                        aiCount === cnt 
+                                                            ? 'bg-blue-600 text-white border-blue-600' 
+                                                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                                    }`}
                                                 >
-                                                    <div className={`w-4 h-4 bg-white rounded-full shadow-md transform transition-transform ${round.isEnabled ? 'translate-x-6' : ''}`} />
+                                                    {cnt}
                                                 </button>
-
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className="text-gray-400 hover:text-gray-900"
-                                                    title="Configure Round"
-                                                    onClick={() => setActiveRoundId(round.id)}
-                                                >
-                                                    <SettingsIcon className="w-4 h-4" />
-                                                </Button>
-                                            </div>
+                                            ))}
+                                            <button
+                                                type="button"
+                                                onClick={() => setAiCount(-1)}
+                                                className={`px-2 py-1.5 rounded-lg border font-semibold text-[11px] ${
+                                                    aiCount === -1 
+                                                        ? 'bg-blue-600 text-white border-blue-600' 
+                                                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                                }`}
+                                            >
+                                                Custom
+                                            </button>
                                         </div>
                                     </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
+                                </div>
 
-                    {/* Right: Preview & Summary */}
-                    <div className="space-y-6">
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 sticky top-6">
-                            <h3 className="font-bold text-gray-900 mb-4">Pipeline Summary</h3>
-
-                            <div className="space-y-4 relative">
-                                {rounds.filter(r => r.isEnabled).map((r, i, arr) => (
-                                    <div key={r.id} className="relative z-10">
-                                        <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
-                                            {getRoundIcon(r.type)}
-                                            <div className="flex-1 min-w-0">
-                                                <div className="font-semibold text-sm truncate">{r.title}</div>
-                                                <div className="text-xs text-gray-500">{r.durationMinutes}m</div>
-                                            </div>
-                                        </div>
-                                        {i < arr.length - 1 && (
-                                            <div className="flex justify-center py-1">
-                                                <ArrowRight className="w-4 h-4 text-gray-400 rotate-90" />
-                                            </div>
-                                        )}
-                                    </div>
-                                ))}
-
-                                {rounds.filter(r => r.isEnabled).length === 0 && (
-                                    <div className="text-center py-8 text-gray-400 text-sm">
-                                        No active rounds selected.
+                                {aiCount === -1 && (
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1">Enter Custom Quantity (1–50)</label>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={50}
+                                            value={aiCustomCount}
+                                            onChange={(e) => setAiCustomCount(e.target.value)}
+                                            className="w-32 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 text-xs"
+                                        />
                                     </div>
                                 )}
+
+                                <div className="flex items-center justify-between pt-2">
+                                    <div className="flex items-center gap-3">
+                                        <span className="font-semibold text-slate-700">Question Formats:</span>
+                                        {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE].map(t => (
+                                            <label key={t} className="flex items-center gap-1.5 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={aiSelectedTypes.includes(t)}
+                                                    onChange={(e) => {
+                                                        if (e.target.checked) {
+                                                            setAiSelectedTypes([...aiSelectedTypes, t]);
+                                                        } else if (aiSelectedTypes.length > 1) {
+                                                            setAiSelectedTypes(aiSelectedTypes.filter(st => st !== t));
+                                                        }
+                                                    }}
+                                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                                />
+                                                <span className="text-slate-800">{t}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        onClick={handleRunAIGeneration}
+                                        disabled={isGeneratingAI}
+                                        className="bg-blue-600 hover:bg-blue-700 text-white shadow-xs"
+                                    >
+                                        {isGeneratingAI ? (
+                                            <>
+                                                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                                Generating {aiCount === -1 ? aiCustomCount : aiCount} Questions...
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Sparkles className="w-3.5 h-3.5 mr-1.5" />
+                                                Generate Questions
+                                            </>
+                                        )}
+                                    </Button>
+                                </div>
                             </div>
 
-                            <div className="mt-6 pt-6 border-t border-gray-100">
-                                <div className="flex justify-between text-sm mb-2">
-                                    <span className="text-gray-600">Total Duration</span>
-                                    <span className="font-bold">{rounds.filter(r => r.isEnabled).reduce((acc, r) => acc + r.durationMinutes, 0)} mins</span>
+                            {/* Generated Questions Review Tray */}
+                            {aiGeneratedQuestions.length > 0 && (
+                                <div className="space-y-3">
+                                    <div className="flex items-center justify-between">
+                                        <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                            Generated ({aiGeneratedQuestions.length}) Questions Ready for Review
+                                        </h4>
+                                        <span className="text-[11px] text-slate-500">
+                                            Edit or delete unwanted questions before adding to the round
+                                        </span>
+                                    </div>
+
+                                    <div className="space-y-2.5 max-h-[350px] overflow-y-auto pr-1">
+                                        {aiGeneratedQuestions.map((q, idx) => (
+                                            <div
+                                                key={q.id}
+                                                className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-2"
+                                            >
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div className="flex items-start gap-2 min-w-0">
+                                                        <span className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">
+                                                            {idx + 1}
+                                                        </span>
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-2 mb-1">
+                                                                <span className="bg-slate-100 text-slate-700 font-bold px-1.5 py-0.5 rounded text-[10px]">
+                                                                    {q.type}
+                                                                </span>
+                                                                <span className="font-semibold text-slate-800">
+                                                                    {q.points} Pts
+                                                                </span>
+                                                                <span className="text-slate-400">•</span>
+                                                                <span className="text-slate-500">{q.difficulty}</span>
+                                                            </div>
+                                                            <p className="font-medium text-slate-900 leading-snug">
+                                                                {q.text}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <button
+                                                        onClick={() => setAiGeneratedQuestions(prev => prev.filter(x => x.id !== q.id))}
+                                                        className="text-slate-400 hover:text-red-600 p-1 shrink-0"
+                                                        title="Remove this question"
+                                                    >
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                </div>
+
+                                                {/* MCQ Options */}
+                                                {q.type === QuestionType.MCQ && q.options && (
+                                                    <div className="grid grid-cols-2 gap-1.5 pl-7 text-[11px]">
+                                                        {q.options.map((opt, oIdx) => (
+                                                            <span
+                                                                key={oIdx}
+                                                                className={`px-2 py-1 rounded truncate ${
+                                                                    oIdx === q.correctOptionIndex 
+                                                                        ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200' 
+                                                                        : 'bg-slate-50 text-slate-600'
+                                                                }`}
+                                                            >
+                                                                {String.fromCharCode(65 + oIdx)}. {opt}
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                )}
+
+                                                {q.explanation && (
+                                                    <p className="text-[11px] text-slate-500 pl-7 italic">
+                                                        <strong>Explanation:</strong> {q.explanation}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
                                 </div>
-                                <div className="flex justify-between text-sm">
-                                    <span className="text-gray-600">Total Rounds</span>
-                                    <span className="font-bold">{rounds.filter(r => r.isEnabled).length}</span>
-                                </div>
+                            )}
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+                            <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700">
+                                <input
+                                    type="checkbox"
+                                    checked={aiSaveToQuestionBank}
+                                    onChange={(e) => setAiSaveToQuestionBank(e.target.checked)}
+                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                />
+                                <span>Also save generated questions to organization Question Bank</span>
+                            </label>
+
+                            <div className="flex items-center gap-2">
+                                <Button variant="secondary" size="sm" onClick={() => setAiModalRoundId(null)}>
+                                    Cancel
+                                </Button>
+                                <Button
+                                    variant="primary"
+                                    size="sm"
+                                    disabled={aiGeneratedQuestions.length === 0}
+                                    onClick={handleCommitAIQuestions}
+                                    className="bg-blue-600 hover:bg-blue-700 text-white"
+                                >
+                                    Add ({aiGeneratedQuestions.length}) Questions to Round
+                                </Button>
                             </div>
                         </div>
                     </div>
                 </div>
-            </div>
+            )}
+
+            {/* MODAL: Question Bank Selector */}
+            {bankModalRoundId && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl my-8 border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+                        <div className="p-6 border-b border-slate-200 flex items-center justify-between">
+                            <div>
+                                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                                    <BookOpen className="w-5 h-5 text-blue-600" /> Import from Question Bank
+                                </h3>
+                                <p className="text-xs text-slate-500">
+                                    Select certified questions from your organization repository
+                                </p>
+                            </div>
+                            <button onClick={() => setBankModalRoundId(null)} className="text-slate-400 hover:text-slate-600">
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+
+                        {/* Filters */}
+                        <div className="p-4 border-b border-slate-100 bg-slate-50 flex flex-wrap gap-3 text-xs">
+                            <div className="flex-1 min-w-[200px]">
+                                <input
+                                    type="text"
+                                    value={bankSearch}
+                                    onChange={(e) => setBankSearch(e.target.value)}
+                                    placeholder="Search questions by keyword or topic..."
+                                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                            </div>
+
+                            <select
+                                value={bankCategory}
+                                onChange={(e) => setBankCategory(e.target.value)}
+                                className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                            >
+                                <option value="All">All Categories</option>
+                                <option value="Aptitude">Aptitude</option>
+                                <option value="Logical Reasoning">Logical Reasoning</option>
+                                <option value="Verbal">Verbal</option>
+                                <option value="Technical">Technical</option>
+                                <option value="Coding">Coding</option>
+                                <option value="System Design">System Design</option>
+                                <option value="Database & SQL">Database & SQL</option>
+                            </select>
+
+                            <select
+                                value={bankDifficulty}
+                                onChange={(e) => setBankDifficulty(e.target.value)}
+                                className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                            >
+                                <option value="All">All Difficulties</option>
+                                <option value="Easy">Easy</option>
+                                <option value="Medium">Medium</option>
+                                <option value="Hard">Hard</option>
+                            </select>
+                        </div>
+
+                        {/* Questions List */}
+                        <div className="p-6 overflow-y-auto space-y-2.5 flex-1 max-h-[400px]">
+                            {filteredBankQuestions.length === 0 ? (
+                                <p className="text-center py-10 text-xs text-slate-500">
+                                    No questions matched your search criteria.
+                                </p>
+                            ) : (
+                                filteredBankQuestions.map(q => {
+                                    const isSelected = selectedBankIds.includes(q.id);
+                                    return (
+                                        <div
+                                            key={q.id}
+                                            onClick={() => {
+                                                if (q.isAlreadyAdded) return;
+                                                setSelectedBankIds(prev => 
+                                                    isSelected ? prev.filter(id => id !== q.id) : [...prev, q.id]
+                                                );
+                                            }}
+                                            className={`p-3.5 rounded-xl border text-xs transition-all flex items-start gap-3 ${
+                                                q.isAlreadyAdded 
+                                                    ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed' 
+                                                    : isSelected 
+                                                        ? 'bg-blue-50/80 border-blue-500 cursor-pointer shadow-xs' 
+                                                        : 'bg-white border-slate-200 hover:border-slate-300 cursor-pointer'
+                                            }`}
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                checked={isSelected || q.isAlreadyAdded}
+                                                disabled={q.isAlreadyAdded}
+                                                onChange={() => {}}
+                                                className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                            />
+
+                                            <div className="flex-1 min-w-0">
+                                                <div className="flex items-center gap-2 mb-1">
+                                                    <span className="font-bold text-slate-900">{q.type}</span>
+                                                    <span className="text-slate-400">•</span>
+                                                    <span className="text-slate-600 font-medium">{q.category || 'General'}</span>
+                                                    <span className="text-slate-400">•</span>
+                                                    <span className="text-slate-500">{q.difficulty || 'Medium'}</span>
+                                                    <span className="text-slate-400">•</span>
+                                                    <span className="font-semibold text-blue-700">{q.points || 5} Pts</span>
+
+                                                    {q.isAlreadyAdded && (
+                                                        <span className="ml-auto text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded font-semibold">
+                                                            Already in round
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-slate-800 leading-snug">{q.text}</p>
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+
+                        {/* Footer */}
+                        <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+                            <span className="text-xs text-slate-600">
+                                <strong>{selectedBankIds.length}</strong> questions selected
+                            </span>
+                            <div className="flex gap-2">
+                                <Button variant="secondary" size="sm" onClick={() => setBankModalRoundId(null)}>
+                                    Cancel
+                                </Button>
+                                <Button
+                                    variant="primary"
+                                    size="sm"
+                                    disabled={selectedBankIds.length === 0}
+                                    onClick={handleImportSelectedBankQuestions}
+                                    className="bg-blue-600 hover:bg-blue-700 text-white"
+                                >
+                                    Import Selected ({selectedBankIds.length})
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: Manual Question Creator / Editor */}
+            {manualModalRoundId && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-8 border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+                        <div className="p-5 border-b border-slate-200 flex items-center justify-between">
+                            <h3 className="text-base font-bold text-slate-900">
+                                {editingQuestion ? 'Edit Question' : 'Create Custom Question'}
+                            </h3>
+                            <button onClick={() => setManualModalRoundId(null)} className="text-slate-400 hover:text-slate-600">
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+
+                        {/* Type Selector Tabs */}
+                        <div className="px-6 pt-4 flex gap-4 border-b border-slate-100 text-xs font-semibold">
+                            {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE, QuestionType.SCENARIO].map(t => (
+                                <button
+                                    key={t}
+                                    onClick={() => setManualQuestionType(t)}
+                                    className={`pb-2.5 border-b-2 transition-colors ${
+                                        manualQuestionType === t 
+                                            ? 'border-blue-600 text-blue-600' 
+                                            : 'border-transparent text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                    {t}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Form Fields */}
+                        <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+                            <div>
+                                <label className="block font-semibold text-slate-700 mb-1">
+                                    Question Prompt <span className="text-red-500">*</span>
+                                </label>
+                                <textarea
+                                    rows={3}
+                                    value={manualQuestionText}
+                                    onChange={(e) => setManualQuestionText(e.target.value)}
+                                    placeholder="Enter question statement or problem description..."
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Points</label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        value={manualPoints}
+                                        onChange={(e) => setManualPoints(Number(e.target.value))}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Negative Marks</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        value={manualNegativeMarks}
+                                        onChange={(e) => setManualNegativeMarks(Number(e.target.value))}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Difficulty</label>
+                                    <select
+                                        value={manualDifficulty}
+                                        onChange={(e: any) => setManualDifficulty(e.target.value)}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
+                                    >
+                                        <option value={QuestionDifficulty.EASY}>Easy</option>
+                                        <option value={QuestionDifficulty.MEDIUM}>Medium</option>
+                                        <option value={QuestionDifficulty.HARD}>Hard</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* MCQ Specific Options */}
+                            {manualQuestionType === QuestionType.MCQ && (
+                                <div className="space-y-2 pt-2">
+                                    <label className="block font-semibold text-slate-700">Answer Options (Select correct radio)</label>
+                                    {manualOptions.map((opt, oIdx) => (
+                                        <div key={oIdx} className="flex items-center gap-2">
+                                            <input
+                                                type="radio"
+                                                name="mcq_correct"
+                                                checked={manualCorrectIndex === oIdx}
+                                                onChange={() => setManualCorrectIndex(oIdx)}
+                                                className="text-blue-600 focus:ring-blue-500"
+                                            />
+                                            <span className="font-bold text-slate-600 w-4">{String.fromCharCode(65 + oIdx)}.</span>
+                                            <input
+                                                type="text"
+                                                value={opt}
+                                                onChange={(e) => {
+                                                    const updated = [...manualOptions];
+                                                    updated[oIdx] = e.target.value;
+                                                    setManualOptions(updated);
+                                                }}
+                                                placeholder={`Option ${String.fromCharCode(65 + oIdx)} text...`}
+                                                className="flex-1 px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 text-xs"
+                                            />
+                                            {manualOptions.length > 2 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const updated = manualOptions.filter((_, idx) => idx !== oIdx);
+                                                        setManualOptions(updated);
+                                                        if (manualCorrectIndex >= updated.length) setManualCorrectIndex(0);
+                                                    }}
+                                                    className="text-slate-400 hover:text-red-600 p-1"
+                                                >
+                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))}
+                                    {manualOptions.length < 6 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setManualOptions([...manualOptions, ''])}
+                                            className="text-blue-600 hover:underline font-semibold text-[11px] mt-1 inline-flex items-center gap-1"
+                                        >
+                                            <Plus className="w-3 h-3" /> Add Option
+                                        </button>
+                                    )}
+
+                                    <div className="pt-2">
+                                        <label className="block font-semibold text-slate-700 mb-1">Explanation / Rationale</label>
+                                        <textarea
+                                            rows={2}
+                                            value={manualExplanation}
+                                            onChange={(e) => setManualExplanation(e.target.value)}
+                                            placeholder="Explain why the selected option is correct..."
+                                            className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 text-xs"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Coding Specific Options */}
+                            {manualQuestionType === QuestionType.CODING && (
+                                <div className="space-y-3 pt-2">
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block font-semibold text-slate-700 mb-1">Language</label>
+                                            <select
+                                                value={manualLanguage}
+                                                onChange={(e) => setManualLanguage(e.target.value)}
+                                                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
+                                            >
+                                                <option value="javascript">JavaScript (Node.js)</option>
+                                                <option value="python">Python 3</option>
+                                                <option value="java">Java 17</option>
+                                                <option value="cpp">C++ (g++ 11)</option>
+                                                <option value="sql">SQL (PostgreSQL / ANSI)</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block font-semibold text-slate-700 mb-1">Constraints</label>
+                                            <input
+                                                type="text"
+                                                value={manualConstraints}
+                                                onChange={(e) => setManualConstraints(e.target.value)}
+                                                placeholder="e.g. 1 <= N <= 10^5, O(N) time"
+                                                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1">Starter Code Template</label>
+                                        <textarea
+                                            rows={4}
+                                            value={manualStarterCode}
+                                            onChange={(e) => setManualStarterCode(e.target.value)}
+                                            placeholder="function solve(arr) {\n  // Code here\n}"
+                                            className="w-full px-3 py-2 font-mono bg-slate-900 text-emerald-400 rounded-lg text-xs"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1">Test Cases</label>
+                                        {manualTestCases.map((tc, tcIdx) => (
+                                            <div key={tcIdx} className="grid grid-cols-3 gap-2 mb-2">
+                                                <input
+                                                    type="text"
+                                                    value={tc.input}
+                                                    onChange={(e) => {
+                                                        const updated = [...manualTestCases];
+                                                        updated[tcIdx].input = e.target.value;
+                                                        setManualTestCases(updated);
+                                                    }}
+                                                    placeholder="Input"
+                                                    className="px-2 py-1 bg-slate-50 border border-slate-300 rounded text-xs"
+                                                />
+                                                <input
+                                                    type="text"
+                                                    value={tc.output}
+                                                    onChange={(e) => {
+                                                        const updated = [...manualTestCases];
+                                                        updated[tcIdx].output = e.target.value;
+                                                        setManualTestCases(updated);
+                                                    }}
+                                                    placeholder="Expected Output"
+                                                    className="px-2 py-1 bg-slate-50 border border-slate-300 rounded text-xs"
+                                                />
+                                                <label className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={tc.hidden || false}
+                                                        onChange={(e) => {
+                                                            const updated = [...manualTestCases];
+                                                            updated[tcIdx].hidden = e.target.checked;
+                                                            setManualTestCases(updated);
+                                                        }}
+                                                    />
+                                                    Hidden Test
+                                                </label>
+                                            </div>
+                                        ))}
+                                        <button
+                                            type="button"
+                                            onClick={() => setManualTestCases([...manualTestCases, { input: '', output: '', hidden: true }])}
+                                            className="text-blue-600 hover:underline text-[11px] font-semibold"
+                                        >
+                                            + Add Test Case
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Subjective Specific Options */}
+                            {(manualQuestionType === QuestionType.SUBJECTIVE || manualQuestionType === QuestionType.SCENARIO) && (
+                                <div className="space-y-3 pt-2">
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1">Evaluation Rubric & Key Discussion Points</label>
+                                        <textarea
+                                            rows={3}
+                                            value={manualRubric}
+                                            onChange={(e) => setManualRubric(e.target.value)}
+                                            placeholder="Criteria for scoring candidate responses..."
+                                            className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 text-xs"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block font-semibold text-slate-700 mb-1">Word Limit</label>
+                                        <input
+                                            type="number"
+                                            value={manualWordLimit}
+                                            onChange={(e) => setManualWordLimit(Number(e.target.value))}
+                                            className="w-32 px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 text-xs"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+                            <Button variant="secondary" size="sm" onClick={() => setManualModalRoundId(null)}>
+                                Cancel
+                            </Button>
+                            <Button variant="primary" size="sm" onClick={handleSaveManualQuestion}>
+                                {editingQuestion ? 'Update Question' : 'Add Question to Round'}
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { validateToken } from '../services/candidateService';
-import { useAuth } from '../contexts/AuthContext'; // We might need a special Login function here?
 import { Button } from '../components/ui/Button';
-import { ShieldCheck, AlertTriangle, Monitor, Globe } from 'lucide-react';
+import { ShieldCheck, AlertTriangle, Monitor, Globe, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Invitation } from '../types';
 
 export const ExamEntryPage: React.FC = () => {
@@ -17,7 +16,7 @@ export const ExamEntryPage: React.FC = () => {
     useEffect(() => {
         const verifyInvite = async () => {
             if (!token) {
-                setError('Invalid Invitation Link');
+                setError('Invalid or missing assessment invitation link.');
                 setLoading(false);
                 return;
             }
@@ -27,11 +26,11 @@ export const ExamEntryPage: React.FC = () => {
                 if (validInvite) {
                     setInvite(validInvite);
                 } else {
-                    setError('This invitation link is invalid or has expired.');
+                    setError('This assessment link has expired or has already been used.');
                 }
             } catch (err) {
                 console.error(err);
-                setError('System error verifying invitation.');
+                setError('System error verifying assessment credentials.');
             } finally {
                 setLoading(false);
             }
@@ -42,7 +41,6 @@ export const ExamEntryPage: React.FC = () => {
 
     const handleStart = () => {
         setCheckingSystem(true);
-        // Fast-forward system check
         setTimeout(() => {
             navigate('/system-check', {
                 state: {
@@ -51,80 +49,114 @@ export const ExamEntryPage: React.FC = () => {
                     candidateId: invite?.candidateEmail
                 }
             });
-        }, 100);
+        }, 150);
     };
 
-    if (loading) return <div className="min-h-screen flex items-center justify-center">Verifying credentials...</div>;
+    if (loading) {
+        return (
+            <div className="min-h-screen bg-slate-50 flex items-center justify-center font-sans text-xs text-slate-500">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mr-3"></div>
+                <span>Verifying candidate invitation token...</span>
+            </div>
+        );
+    }
 
     if (error) {
         return (
-            <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-gray-50 text-center">
-                <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mb-4">
-                    <AlertTriangle className="w-8 h-8 text-red-600" />
+            <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-50 text-center font-sans">
+                <div className="w-14 h-14 bg-red-50 rounded-2xl flex items-center justify-center mb-4 border border-red-200">
+                    <AlertTriangle className="w-7 h-7 text-red-600" />
                 </div>
-                <h1 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h1>
-                <p className="text-gray-600 max-w-md">{error}</p>
-                <Button className="mt-6" variant="secondary" onClick={() => navigate('/')}>Return to Home</Button>
+                <h1 className="text-xl font-bold text-slate-900 mb-1">Access Restricted</h1>
+                <p className="text-xs text-slate-500 max-w-sm mb-6 leading-relaxed">{error}</p>
+                <Button variant="secondary" size="sm" onClick={() => navigate('/')}>
+                    Return to Home
+                </Button>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-white flex flex-col">
-            <header className="border-b border-gray-100 h-16 flex items-center justify-center">
-                <div className="flex items-center gap-2 font-bold text-gray-900">
-                    <ShieldCheck className="w-5 h-5 text-indigo-600" />
-                    SENTINEL SECURE EXAM
+        <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900 justify-between">
+            <header className="bg-white border-b border-slate-200 h-16 px-6 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold">
+                        <ShieldCheck className="w-4 h-4" />
+                    </div>
+                    <span className="font-bold text-slate-900 text-sm">
+                        Sentinel<span className="text-blue-600">AI</span> Exam Portal
+                    </span>
                 </div>
+                <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+                    Invitation Verified
+                </span>
             </header>
 
-            <main className="flex-1 flex flex-col items-center justify-center p-4">
-                <div className="max-w-xl w-full text-center slide-up-fade">
-                    <div className="mb-8">
-                        <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-sm font-semibold mb-4">
-                            Assessment Invitation
+            <main className="flex-1 flex flex-col items-center justify-center p-6">
+                <div className="max-w-xl w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-6">
+                    <div>
+                        <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold mb-3 border border-blue-100">
+                            Candidate Welcome
                         </span>
-                        <h1 className="text-3xl md:text-4xl font-bold text-gray-900 mb-4">
-                            Welcome, {invite?.candidateName}
+                        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+                            Welcome, {invite?.candidateName || 'Candidate'}
                         </h1>
-                        <p className="text-lg text-gray-500">
-                            You have been invited to take the assessment. Before we begin, we need to verify your environment.
+                        <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto leading-relaxed">
+                            You have been invited to participate in a proctored assessment. Please verify your hardware and testing environment before entering.
                         </p>
                     </div>
 
-                    {!checkingSystem ? (
-                        <div className="bg-gray-50 rounded-2xl p-8 border border-gray-100 mb-8 text-left space-y-4">
-                            <div className="flex items-start gap-4">
-                                <Monitor className="w-6 h-6 text-gray-400 mt-1" />
-                                <div>
-                                    <h3 className="font-semibold text-gray-900">Device Check</h3>
-                                    <p className="text-sm text-gray-500">You must be on a desktop or laptop device. Mobile usually not supported for coding.</p>
-                                </div>
-                            </div>
-                            <div className="flex items-start gap-4">
-                                <Globe className="w-6 h-6 text-gray-400 mt-1" />
-                                <div>
-                                    <h3 className="font-semibold text-gray-900">IP Verification</h3>
-                                    <p className="text-sm text-gray-500">Your connection is being logged for security auditing.</p>
-                                </div>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="bg-white rounded-2xl p-8 mb-8">
-                            <div className="flex flex-col items-center justify-center gap-4">
-                                <div className="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
-                                <p className="font-medium text-gray-600">Checking System Constraints...</p>
-                            </div>
-                        </div>
-                    )}
+                    <div className="bg-slate-50 rounded-xl p-5 border border-slate-200 text-left space-y-3.5 text-xs">
+                        <h3 className="font-bold text-slate-900 uppercase tracking-wider text-[11px]">
+                            Assessment Requirements
+                        </h3>
 
-                    {!checkingSystem && (
-                        <Button size="lg" className="w-full md:w-auto px-12 py-4" onClick={handleStart}>
-                            Start System Check & Begin
+                        <div className="flex items-start gap-3">
+                            <Monitor className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
+                            <div>
+                                <p className="font-semibold text-slate-800">Working Webcam & Microphone</p>
+                                <p className="text-slate-500 text-[11px]">VisionGuard will periodically monitor your presence during the test.</p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                            <Globe className="w-4 h-4 text-teal-600 flex-shrink-0 mt-0.5" />
+                            <div>
+                                <p className="font-semibold text-slate-800">Stable Internet Connection</p>
+                                <p className="text-slate-500 text-[11px]">Responses and code compiles are synchronized in real-time.</p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                            <ShieldCheck className="w-4 h-4 text-purple-600 flex-shrink-0 mt-0.5" />
+                            <div>
+                                <p className="font-semibold text-slate-800">Fullscreen Focus Mode</p>
+                                <p className="text-slate-500 text-[11px]">Exiting fullscreen or switching browser tabs logs an integrity warning.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="pt-2">
+                        <Button 
+                            onClick={handleStart} 
+                            disabled={checkingSystem} 
+                            variant="primary" 
+                            size="lg"
+                            className="w-full text-sm font-semibold"
+                        >
+                            <span>Proceed to Hardware Check</span>
+                            <ArrowRight className="w-4 h-4 ml-1.5" />
                         </Button>
-                    )}
+                        <p className="text-[11px] text-slate-400 mt-2">
+                            Token: {token?.substring(0, 12)}... • 1 Attempt Permitted
+                        </p>
+                    </div>
                 </div>
             </main>
+
+            <footer className="py-4 text-center text-xs text-slate-400 border-t border-slate-200 bg-white">
+                <p>&copy; {new Date().getFullYear()} Sentinel AI Assessment Platform. All rights reserved.</p>
+            </footer>
         </div>
     );
 };

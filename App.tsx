@@ -30,6 +30,9 @@ import { TaskSubmissionPage } from './pages/TaskSubmissionPage';
 import { TaskSubmissionsDashboard } from './pages/TaskSubmissionsDashboard';
 import InternshipEndForm from './pages/InternshipEndForm';
 import AdminInternshipReviews from './pages/AdminInternshipReviews';
+import { RegisterOrganizationPage } from './pages/RegisterOrganizationPage';
+import { OrganizationStatusPage } from './pages/OrganizationStatusPage';
+import { PlatformAdminDashboard } from './pages/PlatformAdminDashboard';
 
 // Workday App Imports
 import { WorkdayAuthProvider } from './contexts/WorkdayAuthContext';
@@ -52,8 +55,10 @@ const App: React.FC = () => {
               {/* Public Routes */}
               <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterOrganizationPage />} />
+              <Route path="/register-organization" element={<RegisterOrganizationPage />} />
+              <Route path="/organization-status" element={<OrganizationStatusPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              <Route path="/start/:token" element={<ExamEntryPage />} />
               <Route path="/start/:token" element={<ExamEntryPage />} />
               <Route path="/system-check" element={<SystemCheckPage />} />
               <Route path="/feedback" element={<ReviewPage />} />
@@ -64,6 +69,9 @@ const App: React.FC = () => {
               <Route path="/submit-task" element={<TaskSubmissionPage />} />
               <Route path="/internship-end" element={<InternshipEndForm />} />
 
+              {/* Protected Platform Super Admin Route */}
+              <Route path="/platform-admin" element={<RequireAuth><PlatformAdminDashboard /></RequireAuth>} />
+
               {/* Protected Dashboard Routes (with Sidebar) */}
               <Route element={<RequireAuth><DashboardLayout /></RequireAuth>}>
                 <Route path="/dashboard" element={<Dashboard />} />
@@ -71,7 +79,6 @@ const App: React.FC = () => {
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/question-bank" element={<QuestionBank />} />
                 <Route path="/result-details" element={<ResultDetailsPage />} />
-                <Route path="/audit-logs" element={<AuditLogsPage />} />
                 <Route path="/audit-logs" element={<AuditLogsPage />} />
                 <Route path="/reviews" element={<ReviewDashboard />} />
                 <Route path="/interviews" element={<AdminInterviewPage />} />

@@ -1,11 +1,33 @@
-export type OrganizationStatus = 'PENDING_VERIFICATION' | 'PENDING_PAYMENT' | 'PAID_PENDING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'ON_HOLD';
-export type OrganizationType = 'COLLEGE' | 'COMPANY';
+export type OrganizationStatus = 
+  | 'PENDING_EMAIL_VERIFICATION' 
+  | 'PENDING_APPROVAL' 
+  | 'MORE_INFORMATION_REQUIRED' 
+  | 'APPROVED' 
+  | 'REJECTED' 
+  | 'SUSPENDED'
+  // Preserved for backward compatibility
+  | 'PENDING_VERIFICATION' 
+  | 'PENDING_PAYMENT' 
+  | 'PAID_PENDING_APPROVAL' 
+  | 'ACTIVE' 
+  | 'ON_HOLD';
+
+export type OrganizationType = 'COMPANY' | 'COLLEGE' | 'TRAINING_CENTER' | 'INTERNAL';
+export type OrganizationPlan = 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE' | 'INTERNAL_UNLIMITED' | 'ENTERPRISE_YEARLY';
 
 export interface PaymentDetails {
   referenceId: string;
   amount: number;
   date: string;
   status: 'SUCCESS' | 'FAILED';
+}
+
+export interface OrganizationQuota {
+  assessmentLimit: number;
+  candidateLimit: number;
+  staffLimit: number;
+  liveProctoring: boolean;
+  customBranding: boolean;
 }
 
 export interface Organization {
@@ -15,20 +37,39 @@ export interface Organization {
   email: string;
   phone: string;
   address: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  website?: string;
   authPersonName: string;
+  authPersonDesignation?: string;
+  registrationNumber?: string;
+  registrationProofUrl?: string;
+  logoUrl?: string;
   status: OrganizationStatus;
-  plan: 'ENTERPRISE_YEARLY';
+  plan: OrganizationPlan;
+  isInternal?: boolean;
   payment?: PaymentDetails;
   createdAt: string;
+  approvedAt?: string;
+  rejectionReason?: string;
+  infoRequestNotes?: string;
+  quota?: OrganizationQuota;
   // Basic settings snapshotted here, or referenced via SettingsContext
 }
 
 export enum UserRole {
   SUPER_ADMIN = 'SUPER_ADMIN',
+  ORG_ADMIN = 'ORG_ADMIN',
   COLLEGE_ADMIN = 'COLLEGE_ADMIN',
   COMPANY_HR = 'COMPANY_HR',
+  HR_MANAGER = 'HR_MANAGER',
+  RECRUITER = 'RECRUITER',
   FACULTY = 'FACULTY',
+  TRAINER = 'TRAINER',
+  EVALUATOR = 'EVALUATOR',
   CANDIDATE = 'CANDIDATE',
+  STUDENT = 'STUDENT',
 }
 
 export interface User {
@@ -44,6 +85,7 @@ export enum QuestionType {
   MCQ = 'MCQ',
   CODING = 'CODING',
   SUBJECTIVE = 'SUBJECTIVE',
+  SCENARIO = 'SCENARIO',
 }
 
 export enum QuestionCategory {
@@ -51,7 +93,10 @@ export enum QuestionCategory {
   LOGICAL = 'Logical Reasoning',
   VERBAL = 'Verbal',
   TECHNICAL = 'Technical',
-  CODING = 'Coding'
+  CODING = 'Coding',
+  SYSTEM_DESIGN = 'System Design',
+  DATABASE = 'Database & SQL',
+  BEHAVIORAL = 'Behavioral'
 }
 
 export enum QuestionDifficulty {
@@ -60,21 +105,53 @@ export enum QuestionDifficulty {
   HARD = 'Hard'
 }
 
+export interface TestCase {
+  input: string;
+  output: string;
+  hidden?: boolean;
+  explanation?: string;
+}
+
 export interface Question {
   id: string;
   text: string;
   type: QuestionType;
   category?: QuestionCategory; // New
   difficulty?: QuestionDifficulty; // New
-  topic?: string; // e.g. "Arrays", "Time & Work"
+  topic?: string; // e.g. "Arrays", "Time & Work", "React Hooks"
   tags?: string[];
   usageCount?: number;
+  organizationId?: string; // Multi-tenant isolation
 
-  options?: string[]; // For MCQ
+  // MCQ specific
+  options?: string[];
   correctOptionIndex?: number;
-  codeTemplate?: string; // For Coding
-  testCases?: { input: string; output: string }[];
+  isMultiSelect?: boolean;
+  correctOptionIndices?: number[];
+  explanation?: string;
+
+  // Coding specific
+  codeTemplate?: string;
+  starterCode?: string;
+  language?: string; // javascript, python, java, cpp, sql
+  constraints?: string;
+  sampleInput?: string;
+  sampleOutput?: string;
+  testCases?: TestCase[];
+  timeLimitSeconds?: number;
+  memoryLimitMB?: number;
+
+  // Subjective / Scenario specific
+  rubric?: string;
+  expectedDeliverables?: string;
+  wordLimit?: number;
+  sampleAnswer?: string;
+  problemScenario?: string;
+  scoringCriteria?: string;
+
+  // Scoring
   points: number;
+  negativeMarks?: number;
 }
 
 export interface Exam {
@@ -85,12 +162,17 @@ export interface Exam {
   difficulty?: 'Easy' | 'Medium' | 'Hard';
   durationMinutes: number;
   questions?: Question[]; // Optional now, as we might use rounds
-  rounds?: RoundConfig[]; // New: For multi-stage assessments
-  status: 'active' | 'upcoming' | 'completed' | 'PUBLISHED';
+  rounds?: RoundConfig[]; // For multi-stage assessments
+  status: 'active' | 'upcoming' | 'completed' | 'PUBLISHED' | 'DRAFT';
   securityLevel?: 'high' | 'medium' | 'low';
   passingScore?: number;
   questionCount: number;
   createdAt?: string;
+  updatedAt?: string;
+  organizationId?: string; // Multi-tenant isolation
+  targetRole?: string;
+  instructions?: string;
+  isDraft?: boolean;
 }
 
 export interface ProctorEvent {
@@ -108,6 +190,7 @@ export interface AuditLog {
   action: string;
   details: string;
   severity: 'Info' | 'Warning' | 'Critical';
+  organizationId?: string; // Multi-tenant isolation
 }
 
 export interface CandidateResult {
@@ -124,9 +207,9 @@ export interface CandidateResult {
   timeTakenMinutes?: number;
   recordingUrl?: string; // New field for playback
   department?: string; // New field for College/Admin view
+  organizationId?: string; // Multi-tenant isolation
+  progressId?: string;
 }
-
-
 
 export interface CandidateProfile {
   id: string;
@@ -135,6 +218,7 @@ export interface CandidateProfile {
   status: 'Idle' | 'Invited' | 'In Progress' | 'Completed';
   assignedExamId?: string;
   invitedAt?: string;
+  organizationId?: string; // Multi-tenant isolation
 }
 
 export interface Invitation {
@@ -144,15 +228,26 @@ export interface Invitation {
   candidateName: string;
   expiresAt: string;
   used: boolean;
+  organizationId?: string; // Multi-tenant isolation
 }
 
 // --- ROUND ARCHITECTURE ---
 
 export enum RoundType {
   APTITUDE = 'APTITUDE',
-  TECHNICAL = 'TECHNICAL',
-  CODING = 'CODING',
-  BEHAVIORAL = 'BEHAVIORAL'
+  LOGICAL = 'LOGICAL',
+  VERBAL = 'VERBAL',
+  TECHNICAL_MCQ = 'TECHNICAL_MCQ',
+  TECHNICAL = 'TECHNICAL', // backwards compatibility
+  PROGRAMMING = 'PROGRAMMING',
+  LIVE_CODING = 'LIVE_CODING',
+  CODING = 'CODING', // backwards compatibility
+  DATABASE_SQL = 'DATABASE_SQL',
+  SYSTEM_DESIGN = 'SYSTEM_DESIGN',
+  BEHAVIORAL = 'BEHAVIORAL',
+  HR_INTERVIEW = 'HR_INTERVIEW',
+  DESCRIPTIVE = 'DESCRIPTIVE',
+  CUSTOM = 'CUSTOM'
 }
 
 export interface RoundConfig {
@@ -161,17 +256,19 @@ export interface RoundConfig {
   title: string;
   type: RoundType;
   description?: string;
+  instructions?: string;
+  isMandatory?: boolean;
 
   // Configuration
   isEnabled: boolean;
   durationMinutes: number;
-  passingScore: number; // Percentage or absolute
+  passingScore: number; // Percentage (e.g. 60)
   totalMarks: number;
-  weightage: number; // For final score calculation
+  weightage: number; // For final score calculation (e.g. 25%)
 
   // Content (depending on type)
   questionCount?: number;
-  questions?: Question[]; // Array of question objects
+  questions?: Question[]; // Array of real question objects
 
   // Specific for Coding
   codingProblems?: {
@@ -211,26 +308,6 @@ export interface CandidateAssessmentProgress {
   roundHistory: CandidateRoundStatus[];
 }
 
-// Update existing CandidateResult to reference this new structure if needed, 
-// but for now we keep CandidateResult for backward compatibility or strict reporting.
-export interface CandidateResult {
-  candidateId: string;
-  candidateName: string;
-  score: number;
-  cheatScore: number;
-  status: 'Selected' | 'Rejected' | 'Pending';
-  completedAt: string;
-  breakdown: {
-    mcq: number;
-    coding: number;
-  };
-  timeTakenMinutes?: number;
-  recordingUrl?: string;
-  department?: string;
-
-  // Link to detailed progress
-  progressId?: string;
-}
 
 export interface OrganizationSettings {
   orgName: string;
@@ -252,6 +329,7 @@ export interface Review {
   rating: number; // 1-5
   comment: string;
   createdAt: string;
+  organizationId?: string; // Multi-tenant isolation
 }
 
 export interface InterviewSlot {
@@ -277,6 +355,7 @@ export interface InterviewSession {
   slots: InterviewSlot[]; // Array of slots
   totalSlots: number;
   createdAt: string;
+  organizationId?: string; // Multi-tenant isolation
 }
 
 export interface InterviewAccess {
@@ -286,6 +365,7 @@ export interface InterviewAccess {
   hrEmail: string;
   accessPin: string; // 4-digit pin
   createdAt: string;
+  organizationId?: string;
 }
 
 export interface SelectedStudent {
@@ -301,6 +381,7 @@ export interface SelectedStudent {
     marksheetUrl?: string;
     passportPhotoUrl?: string;
   };
+  organizationId?: string; // Multi-tenant isolation
 }
 
 export interface TaskSubmission {
@@ -311,6 +392,7 @@ export interface TaskSubmission {
   liveLink: string;
   githubLink: string;
   submittedAt: string;
+  organizationId?: string; // Multi-tenant isolation
 }
 
 export interface InternshipSubmission {
@@ -336,4 +418,5 @@ export interface InternshipSubmission {
   submittedAt: string;
   aiSummary?: string;
   aiSentiment?: string;
+  organizationId?: string; // Multi-tenant isolation
 }

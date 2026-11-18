@@ -1,20 +1,26 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../services/db';
-import { SelectedStudent } from '../types';
-import { FileText, CheckCircle, XCircle, Search, ExternalLink, Download } from 'lucide-react';
+import { SelectedStudent, UserRole } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { FileText, CheckCircle2, XCircle, Search, ExternalLink, Download, UserCheck, Eye } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 
 export const VerificationDashboard: React.FC = () => {
+    const { user } = useAuth();
     const [students, setStudents] = useState<SelectedStudent[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedStudent, setSelectedStudent] = useState<SelectedStudent | null>(null);
 
     useEffect(() => {
-        const unsub = db.subscribeToSelectedStudents(setStudents);
-        setLoading(false);
+        const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
+        const orgId = user?.organizationId;
+        const unsub = db.subscribeToSelectedStudents((data) => {
+            setStudents(data);
+            setLoading(false);
+        }, orgId, isSuperAdmin);
         return () => unsub();
-    }, []);
+    }, [user]);
 
     const filteredStudents = students.filter(s =>
         s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -22,13 +28,13 @@ export const VerificationDashboard: React.FC = () => {
     );
 
     const handleVerify = async (id: string) => {
-        if (confirm("Are you sure you want to verify these documents?")) {
+        if (confirm("Verify these documents for this candidate?")) {
             await db.updateSelectedStudent(id, { status: 'VERIFIED' });
         }
     };
 
     const handleRejectDocs = async (id: string) => {
-        if (confirm("Are you sure you want to reject these documents?")) {
+        if (confirm("Reject these documents? Candidate will need to re-upload.")) {
             await db.updateSelectedStudent(id, { status: 'REJECTED_DOCS' });
         }
     };
@@ -36,64 +42,73 @@ export const VerificationDashboard: React.FC = () => {
     const copyLink = (id: string) => {
         const link = `${window.location.origin}/verify-docs/${id}`;
         navigator.clipboard.writeText(link);
-        alert("Verification Link Copied!");
+        alert("Verification upload link copied!");
     };
 
     return (
-        <div className="p-8 max-w-7xl mx-auto space-y-6">
-            <header className="flex justify-between items-center">
+        <div className="p-8 max-w-7xl mx-auto space-y-6 font-sans bg-slate-50 min-h-full text-slate-900">
+            <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">Document Verification</h1>
-                    <p className="text-gray-500">Manage onboarding and verify candidate documents</p>
+                    <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                        <UserCheck className="w-5 h-5 text-blue-600" />
+                        Candidate Onboarding & Document Verification
+                    </h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                        Verify identity proofs, academic credentials, and onboarding documents
+                    </p>
                 </div>
-                <Button onClick={() => {
-                    const headers = ["Name", "Email", "Status", "Selected At"];
-                    const csvContent = "data:text/csv;charset=utf-8,"
-                        + headers.join(",") + "\n"
-                        + students.map(s => {
-                            return `"${s.name}","${s.email}","${s.status}","${new Date(s.selectedAt).toLocaleDateString()}"`;
-                        }).join("\n");
-
-                    const encodedUri = encodeURI(csvContent);
-                    const link = document.createElement("a");
-                    link.setAttribute("href", encodedUri);
-                    link.setAttribute("download", "onboarding_candidates.csv");
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                }} variant="outline">
-                    <Download className="w-4 h-4 mr-2" /> Download CSV
+                <Button 
+                    onClick={() => {
+                        const headers = ["Name", "Email", "Status", "Selected At"];
+                        const csvContent = "data:text/csv;charset=utf-8,"
+                            + headers.join(",") + "\n"
+                            + students.map(s => `"${s.name}","${s.email}","${s.status}","${new Date(s.selectedAt).toLocaleDateString()}"`).join("\n");
+                        const link = document.createElement("a");
+                        link.setAttribute("href", encodeURI(csvContent));
+                        link.setAttribute("download", "onboarding_candidates.csv");
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                    }} 
+                    variant="secondary" 
+                    size="sm"
+                    className="text-xs"
+                >
+                    <Download className="w-3.5 h-3.5 mr-1 text-slate-500" /> Export CSV
                 </Button>
             </header>
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col md:flex-row h-[700px]">
-                {/* List Sidebar */}
-                <div className="w-full md:w-1/3 border-r border-gray-100 flex flex-col">
-                    <div className="p-4 border-b border-gray-100">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col md:flex-row min-h-[640px]">
+                {/* Left Candidate List */}
+                <div className="w-full md:w-80 border-r border-slate-200 flex flex-col">
+                    <div className="p-3.5 border-b border-slate-100">
                         <div className="relative">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
                             <input
-                                className="w-full pl-9 pr-4 py-2 bg-gray-50 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                                className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 placeholder:text-slate-400"
                                 placeholder="Search candidates..."
                                 value={searchTerm}
                                 onChange={e => setSearchTerm(e.target.value)}
                             />
                         </div>
                     </div>
-                    <div className="flex-1 overflow-y-auto">
+
+                    <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
                         {filteredStudents.length === 0 ? (
-                            <div className="p-8 text-center text-gray-400 text-sm">No students found.</div>
+                            <div className="p-8 text-center text-slate-400 text-xs">No onboarding candidates.</div>
                         ) : (
                             filteredStudents.map(student => (
                                 <div
                                     key={student.id}
                                     onClick={() => setSelectedStudent(student)}
-                                    className={`p-4 border-b border-gray-50 cursor-pointer hover:bg-gray-50 transition-colors ${selectedStudent?.id === student.id ? 'bg-indigo-50 border-l-4 border-l-indigo-600' : ''}`}
+                                    className={`p-3.5 cursor-pointer hover:bg-slate-50 transition-colors ${
+                                        selectedStudent?.id === student.id ? 'bg-blue-50/70 border-l-3 border-blue-600' : ''
+                                    }`}
                                 >
                                     <div className="flex justify-between items-start">
-                                        <div>
-                                            <h3 className="font-semibold text-gray-900">{student.name}</h3>
-                                            <p className="text-xs text-gray-500">{student.email}</p>
+                                        <div className="min-w-0 flex-1 pr-2">
+                                            <p className="font-semibold text-slate-900 text-xs truncate">{student.name}</p>
+                                            <p className="text-[11px] text-slate-400 truncate">{student.email}</p>
                                         </div>
                                         <StatusBadge status={student.status} />
                                     </div>
@@ -103,66 +118,82 @@ export const VerificationDashboard: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Detail View */}
-                <div className="flex-1 bg-gray-50 p-8 overflow-y-auto">
+                {/* Right Detail View */}
+                <div className="flex-1 bg-slate-50/50 p-6 md:p-8 overflow-y-auto">
                     {selectedStudent ? (
-                        <div className="max-w-3xl mx-auto space-y-6">
-                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex justify-between items-start animate-fade-in">
+                        <div className="max-w-2xl mx-auto space-y-5 text-xs">
+                            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex justify-between items-start">
                                 <div>
-                                    <h2 className="text-xl font-bold text-gray-900">{selectedStudent.name}</h2>
-                                    <p className="text-gray-500">{selectedStudent.email}</p>
-                                    <p className="text-xs text-gray-400 mt-1">Selected At: {new Date(selectedStudent.selectedAt).toLocaleString()}</p>
+                                    <h2 className="text-base font-bold text-slate-900">{selectedStudent.name}</h2>
+                                    <p className="text-slate-500">{selectedStudent.email}</p>
+                                    <p className="text-slate-400 text-[11px] mt-1">
+                                        Selected: {new Date(selectedStudent.selectedAt).toLocaleDateString()}
+                                    </p>
                                 </div>
-                                <div className="flex gap-2">
-                                    <Button variant="outline" size="sm" onClick={() => copyLink(selectedStudent.id)}>
-                                        <ExternalLink className="w-4 h-4 mr-2" /> Copy Verify Link
-                                    </Button>
-                                </div>
+                                <button
+                                    onClick={() => copyLink(selectedStudent.id)}
+                                    className="px-3 py-1.5 text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg font-semibold text-xs flex items-center gap-1"
+                                >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    <span>Copy Upload Link</span>
+                                </button>
                             </div>
 
                             {selectedStudent.status === 'PENDING_DOCS' ? (
-                                <div className="bg-white p-12 rounded-xl border border-dashed border-gray-200 text-center">
-                                    <FileText className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                                    <h3 className="text-gray-900 font-medium">Pending Documents</h3>
-                                    <p className="text-gray-500 text-sm mt-2 mb-6">The candidate has not uploaded their documents yet.</p>
-                                    <div className="p-4 bg-blue-50 text-blue-800 rounded-lg text-sm inline-block">
-                                        Share this link with them: <br />
-                                        <span className="font-mono mt-1 block select-all bg-white p-1 rounded border border-blue-200">
-                                            {window.location.origin}/verify-docs/{selectedStudent.id}
-                                        </span>
-                                    </div>
+                                <div className="bg-white p-10 rounded-xl border border-dashed border-slate-300 text-center space-y-2">
+                                    <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+                                    <h3 className="text-sm font-semibold text-slate-800">Pending Candidate Upload</h3>
+                                    <p className="text-slate-500 max-w-sm mx-auto">
+                                        The candidate has not submitted their documents yet. Share the onboarding link directly:
+                                    </p>
+                                    <span className="font-mono text-[11px] select-all bg-slate-100 p-2 rounded block max-w-md mx-auto text-slate-700 border border-slate-200">
+                                        {window.location.origin}/verify-docs/{selectedStudent.id}
+                                    </span>
                                 </div>
                             ) : (
-                                <div className="space-y-6 animate-slide-up">
-                                    <h3 className="text-lg font-bold text-gray-900">Uploaded Documents</h3>
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                        <DocCard title="Aadhar Card" url={selectedStudent.documents?.aadharUrl} />
-                                        <DocCard title="Marksheet" url={selectedStudent.documents?.marksheetUrl} />
+                                <div className="space-y-4">
+                                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                                        Uploaded Verification Documents
+                                    </h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        <DocCard title="Identity Proof (Aadhar)" url={selectedStudent.documents?.aadharUrl} />
+                                        <DocCard title="Academic Marksheet" url={selectedStudent.documents?.marksheetUrl} />
                                         <DocCard title="Passport Photo" url={selectedStudent.documents?.passportPhotoUrl} />
                                     </div>
 
-
                                     {(selectedStudent.status === 'DOCS_UPLOADED' || selectedStudent.status === 'REJECTED_DOCS') && (
-                                        <div className="flex gap-4 pt-6 border-t border-gray-200">
-                                            <Button onClick={() => handleVerify(selectedStudent.id)} className="flex-1 bg-green-600 hover:bg-green-700 text-white">
-                                                <CheckCircle className="w-5 h-5 mr-2" /> Verify Documents
+                                        <div className="flex gap-3 pt-4 border-t border-slate-200">
+                                            <Button 
+                                                onClick={() => handleVerify(selectedStudent.id)} 
+                                                variant="primary" 
+                                                size="sm"
+                                                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-xs"
+                                            >
+                                                <CheckCircle2 className="w-4 h-4 mr-1.5" /> Approve & Verify Documents
                                             </Button>
-                                            <Button onClick={() => handleRejectDocs(selectedStudent.id)} variant="outline" className="flex-1 text-red-600 border-red-200 hover:bg-red-50">
-                                                <XCircle className="w-5 h-5 mr-2" /> Reject Documents
+                                            <Button 
+                                                onClick={() => handleRejectDocs(selectedStudent.id)} 
+                                                variant="danger" 
+                                                size="sm"
+                                                className="flex-1 text-xs"
+                                            >
+                                                <XCircle className="w-4 h-4 mr-1.5" /> Reject Documents
                                             </Button>
                                         </div>
                                     )}
+
                                     {selectedStudent.status === 'VERIFIED' && (
-                                        <div className="p-4 bg-green-50 border border-green-200 rounded-lg flex items-center gap-3 text-green-800 font-medium">
-                                            <CheckCircle className="w-6 h-6" /> Verified Successfully
+                                        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2 text-emerald-800 font-semibold">
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                            <span>All onboarding documents verified and cleared.</span>
                                         </div>
                                     )}
                                 </div>
                             )}
                         </div>
                     ) : (
-                        <div className="h-full flex items-center justify-center text-gray-400">
-                            Select a student to view details
+                        <div className="h-full flex items-center justify-center text-slate-400 text-xs">
+                            Select a candidate from the left list to inspect documents.
                         </div>
                     )}
                 </div>
@@ -173,47 +204,40 @@ export const VerificationDashboard: React.FC = () => {
 
 const StatusBadge = ({ status }: { status: string }) => {
     switch (status) {
-        case 'PENDING_DOCS': return <span className="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full font-medium">Pending</span>;
-        case 'DOCS_UPLOADED': return <span className="px-2 py-1 bg-yellow-100 text-yellow-700 text-xs rounded-full font-medium">Pending Verification</span>;
-        case 'VERIFIED': return <span className="px-2 py-1 bg-green-100 text-green-700 text-xs rounded-full font-medium">Verified</span>;
-        case 'REJECTED_DOCS': return <span className="px-2 py-1 bg-red-100 text-red-700 text-xs rounded-full font-medium">Docs Rejected</span>;
-        default: return null;
+        case 'PENDING_DOCS': 
+            return <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-[10px] rounded font-semibold">Pending</span>;
+        case 'DOCS_UPLOADED': 
+            return <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] rounded font-semibold">Needs Review</span>;
+        case 'VERIFIED': 
+            return <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] rounded font-semibold">Verified</span>;
+        case 'REJECTED_DOCS': 
+            return <span className="px-2 py-0.5 bg-red-50 text-red-700 border border-red-200 text-[10px] rounded font-semibold">Rejected</span>;
+        default: 
+            return null;
     }
 };
 
 const DocCard = ({ title, url }: { title: string, url?: string }) => {
     if (!url) return null;
-
-    // Check if PDF or Image
     const isPdf = url.startsWith('data:application/pdf');
 
     return (
-        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow">
-            <div className="flex justify-between items-start mb-3">
-                <span className="font-semibold text-gray-700 text-sm">{title}</span>
-                <a href={url} download={`${title}.${isPdf ? 'pdf' : 'png'}`} className="text-indigo-600 hover:text-indigo-800">
-                    <Download className="w-4 h-4" />
-                </a>
-            </div>
-            <div className="h-40 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-gray-100 relative group">
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-2">
+            <span className="font-semibold text-slate-800 text-xs block truncate">{title}</span>
+            <div className="h-20 bg-slate-50 rounded-lg border border-slate-100 flex items-center justify-center text-slate-400">
                 {isPdf ? (
-                    <div className="text-center">
-                        <FileText className="w-12 h-12 text-gray-400 mx-auto" />
-                        <span className="text-xs text-gray-500 mt-2 block">PDF Document</span>
-                    </div>
+                    <FileText className="w-8 h-8 text-blue-500" />
                 ) : (
-                    <img src={url} alt={title} className="w-full h-full object-cover" />
+                    <img src={url} alt={title} className="h-full w-full object-contain p-1" />
                 )}
-
-                <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white font-medium transition-opacity"
-                >
-                    View Full Size
-                </a>
             </div>
+            <a 
+                href={url} 
+                download={`${title}.${isPdf ? 'pdf' : 'png'}`} 
+                className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 justify-center pt-1"
+            >
+                <Download className="w-3 h-3" /> Download
+            </a>
         </div>
     );
 };

@@ -1,27 +1,67 @@
 import React, { useState, useEffect } from 'react';
-import { db } from '../services/db'; // Realtime DB
+import { db } from '../services/db';
 import { getAssessments } from '../services/assessmentService';
-import { sendInvitationEmail } from '../services/emailService'; // New Email Service
+import { sendInvitationEmail } from '../services/emailService';
 import { CandidateProfile, Exam } from '../types';
 import { runAutoHiringPipeline } from '../services/hiringService';
 import { Button } from '../components/ui/Button';
-import { UserPlus, Mail, Upload, Search, CheckCircle2, Zap, Link as LinkIcon, Copy, Trash2, Trash } from 'lucide-react';
+import { 
+    UserPlus, 
+    Mail, 
+    Upload, 
+    Search, 
+    CheckCircle2, 
+    Zap, 
+    Link as LinkIcon, 
+    Trash2, 
+    X,
+    Filter,
+    Users
+} from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
+import { useAuth } from '../contexts/AuthContext';
+import { UserRole } from '../types';
+import { HEAL_BHARAT_ORG_ID } from '../services/migrationService';
 import { MOCK_CANDIDATE_PROFILES } from '../constants';
 
 export const CandidatesPage: React.FC = () => {
     const { settings } = useSettings();
+    const { user } = useAuth();
     const [candidates, setCandidates] = useState<CandidateProfile[]>([]);
     const [exams, setExams] = useState<Exam[]>([]);
     const [showInviteModal, setShowInviteModal] = useState(false);
     const [selectedExam, setSelectedExam] = useState('');
 
-    // New Candidate Form
     const [newParams, setNewParams] = useState({ name: '', email: '' });
     const [isProcesssing, setIsProcessing] = useState(false);
 
+    // Search and Filters
+    const [searchQuery, setSearchQuery] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [examFilter, setExamFilter] = useState('all');
+
+    const handleResetFilters = () => {
+        setSearchQuery('');
+        setStatusFilter('all');
+        setExamFilter('all');
+    };
+
+    const filteredCandidates = candidates.filter(c => {
+        const matchesSearch = searchQuery.trim() === '' || 
+            c.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+            c.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            c.status.toLowerCase().includes(searchQuery.toLowerCase());
+            
+        const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
+        const matchesExam = examFilter === 'all' || c.assignedExamId === examFilter;
+        
+        return matchesSearch && matchesStatus && matchesExam;
+    });
+
     useEffect(() => {
-        // Initial Fetch
+        const isSuperAdmin = user?.role === UserRole.SUPER_ADMIN;
+        const tenantOrgId = user?.organizationId || (isSuperAdmin ? undefined : HEAL_BHARAT_ORG_ID);
+
         const loadExams = async () => {
             const examList = await getAssessments();
             setExams(examList);
@@ -31,55 +71,52 @@ export const CandidatesPage: React.FC = () => {
         };
         loadExams();
 
-        // Realtime Subscription
         const unsubscribe = db.subscribeToCandidates((data) => {
-            setCandidates(data.length > 0 ? data : MOCK_CANDIDATE_PROFILES as any);
-        });
+            const fallback = isSuperAdmin ? MOCK_CANDIDATE_PROFILES : [];
+            setCandidates(data.length > 0 ? data : fallback as any);
+        }, tenantOrgId, isSuperAdmin);
         return () => unsubscribe();
-    }, []);
+    }, [user]);
 
     const handleAddCandidate = async (e: React.FormEvent) => {
         e.preventDefault();
         setIsProcessing(true);
+        const tenantOrgId = user?.organizationId || HEAL_BHARAT_ORG_ID;
 
         try {
-            // 1. Add Candidate to DB
             const newCandidate: CandidateProfile = {
                 id: `cand-${Date.now()}`,
                 name: newParams.name,
                 email: newParams.email,
                 status: 'Invited',
                 invitedAt: new Date().toISOString(),
-                assignedExamId: selectedExam // Ensure this is saved
+                assignedExamId: selectedExam,
+                organizationId: tenantOrgId
             };
             await db.addCandidate(newCandidate);
 
-            // 2. Generate Invite & Send Email
             if (selectedExam) {
-                // Generate a unique token
                 const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-
                 const invite = {
                     id: `inv-${Date.now()}`,
                     candidateEmail: newCandidate.email,
                     candidateName: newCandidate.name,
                     examId: selectedExam,
                     token: token,
+                    organizationId: tenantOrgId,
                     status: 'PENDING' as const,
                     createdAt: new Date().toISOString(),
                     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
                     used: false
                 };
 
-                // Save invite to DB so the link works
                 await db.addInvitation(invite);
 
-                // Send the actual email (Simulated/Real)
                 if (settings.emailEnabled !== false) {
                     await sendInvitationEmail(invite);
-                    alert("Candidate invited successfully via Email!");
+                    alert("Candidate invited successfully via email!");
                 } else {
-                    alert("Candidate added! Emails are disabled. Please copy the link manually.");
+                    alert("Candidate added! Email notifications are turned off in settings.");
                 }
             }
         } catch (error) {
@@ -99,7 +136,6 @@ export const CandidatesPage: React.FC = () => {
             return;
         }
 
-        // Generate a new manual link (ensures it works even if previous expired)
         const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
         const invite = {
             id: `inv-manual-${Date.now()}`,
@@ -117,7 +153,7 @@ export const CandidatesPage: React.FC = () => {
 
         const link = `${window.location.origin}/start/${token}`;
         navigator.clipboard.writeText(link);
-        alert(`Assessment Link Copied to Clipboard!\n\n${link}`);
+        alert(`Assessment link copied to clipboard:\n\n${link}`);
     };
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -125,7 +161,6 @@ export const CandidatesPage: React.FC = () => {
             handleBulkUpload(e.target.files[0]);
         }
     };
-
 
     const handleBulkUpload = (file: File) => {
         setIsProcessing(true);
@@ -135,12 +170,10 @@ export const CandidatesPage: React.FC = () => {
             const text = e.target?.result as string;
             if (!text) return;
 
-            // Basic CSV parsing
             const lines = text.split('\n');
             let addedCount = 0;
-
-            // Skip header if present (assuming Name, Email format)
             const startIndex = lines[0].toLowerCase().includes('email') ? 1 : 0;
+            const tenantOrgId = user?.organizationId || HEAL_BHARAT_ORG_ID;
 
             const promises = [];
             for (let i = startIndex; i < lines.length; i++) {
@@ -157,7 +190,8 @@ export const CandidatesPage: React.FC = () => {
                             name: name,
                             email: email,
                             status: 'Invited',
-                            invitedAt: new Date().toISOString()
+                            invitedAt: new Date().toISOString(),
+                            organizationId: tenantOrgId
                         };
                         promises.push(db.addCandidate(newCand));
                         addedCount++;
@@ -165,10 +199,9 @@ export const CandidatesPage: React.FC = () => {
                 }
             }
 
-            Promise.all(promises).then(async (candidates) => {
-                // Now create invites for all added candidates
+            Promise.all(promises).then(async (candList) => {
                 let sentCount = 0;
-                const emailPromises = candidates.map(async (candResult: any) => {
+                const emailPromises = candList.map(async (candResult: any) => {
                     if (!candResult || !candResult.id) return;
 
                     const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
@@ -181,7 +214,8 @@ export const CandidatesPage: React.FC = () => {
                         status: 'PENDING' as const,
                         createdAt: new Date().toISOString(),
                         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-                        used: false
+                        used: false,
+                        organizationId: tenantOrgId
                     };
 
                     await db.addInvitation(invite);
@@ -193,77 +227,21 @@ export const CandidatesPage: React.FC = () => {
                 });
 
                 await Promise.all(emailPromises);
-
-                // No need to manually refresh, subscription does it
                 setIsProcessing(false);
-                alert(`Successfully imported ${addedCount} candidates and sent ${sentCount} invitation emails.`);
+                alert(`Successfully imported ${addedCount} candidates and sent ${sentCount} invitations.`);
             });
         };
-
-        // If simulated for demo without file (via button click legacy)
-        if (!file.name) {
-            setTimeout(async () => {
-                const promises = ['demo.user1@example.com', 'demo.user2@example.com'].map((email) => {
-                    const c: CandidateProfile = {
-                        id: `cand-${Date.now()}-${Math.random()}`,
-                        name: email.split('@')[0],
-                        email: email,
-                        status: 'Invited',
-                        invitedAt: new Date().toISOString()
-                    };
-                    return db.addCandidate(c);
-                });
-                await Promise.all(promises);
-                setIsProcessing(false);
-                alert("Simulated import of 2 demo candidates.");
-            }, 800);
-            return;
-        }
 
         reader.readAsText(file);
     };
 
-    // ... (handleBulkUpload)
-
     const handleAutoHire = async () => {
-        if (!confirm("Start Automated Hiring Pipeline?\nThis will process all pending results, shortlist high performers based on criteria (Score > 70, Cheat < 20), and send rejection emails automatically.")) return;
+        if (!confirm("Start Automated Pipeline?\nThis will process pending results, shortlist high performers (Score > 70, Cheat < 20), and trigger notification workflows.")) return;
 
         setIsProcessing(true);
         const result = await runAutoHiringPipeline();
         setIsProcessing(false);
-        // UI updates automatically via subscription
-        alert(`Pipeline Completed!\n\nShortlisted: ${result.Shortlisted}\nRejected: ${result.Rejected}\nEmails have been sent.`);
-    };
-
-    const handleResendInvite = async (candidate: CandidateProfile) => {
-        setIsProcessing(true);
-        const examId = candidate.assignedExamId || (exams.length > 0 ? exams[0].id : '');
-        // ...
-
-        if (!examId) {
-            alert("No assessment available to send.");
-            setIsProcessing(false);
-            return;
-        }
-
-        // Generate new token for resend
-        const token = Math.random().toString(36).substring(2, 15);
-        const invite = {
-            id: `inv-${Date.now()}`,
-            candidateEmail: candidate.email,
-            candidateName: candidate.name,
-            examId: examId,
-            token: token,
-            status: 'PENDING' as const,
-            createdAt: new Date().toISOString(),
-            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-            used: false
-        };
-
-        await db.addInvitation(invite);
-        await sendInvitationEmail(invite);
-
-        setIsProcessing(false);
+        alert(`Pipeline Completed!\nShortlisted: ${result.Shortlisted}\nRejected: ${result.Rejected}`);
     };
 
     const handleDeleteCandidate = async (id: string, name: string) => {
@@ -274,214 +252,255 @@ export const CandidatesPage: React.FC = () => {
     };
 
     const handleClearAllCandidates = async () => {
-        if (!confirm("WARNING: This will permanently DELETE ALL candidates.\n\nAre you sure you want to proceed?")) return;
-
-        const confirmText = prompt("Type 'DELETE' to confirm clearing all candidates:");
+        if (!confirm("Warning: This will permanently delete candidates in your current view.\nAre you sure you want to proceed?")) return;
+        const confirmText = prompt("Type 'DELETE' to confirm clearing candidate list:");
         if (confirmText !== 'DELETE') return;
 
         setIsProcessing(true);
         try {
             await db.clearAllCandidates();
-            alert("All candidates have been deleted successfully.");
-        } catch (error) {
-            console.error(error);
-            alert("Failed to delete some candidates. Please try again.");
+            alert("Candidate records have been cleared.");
         } finally {
             setIsProcessing(false);
         }
     };
 
     return (
-        <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
-            <div className="bg-white border-b border-gray-200 px-8 py-6 shadow-sm sticky top-0 z-10">
-                <div className="flex justify-between items-center mb-4 max-w-7xl mx-auto w-full">
+        <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
+            {/* Header */}
+            <div className="bg-white border-b border-slate-200 px-8 py-6 sticky top-0 z-10">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 max-w-7xl mx-auto w-full">
                     <div>
-                        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                            <div className="p-2 bg-indigo-100 rounded-lg text-indigo-600">
-                                <UserPlus className="w-6 h-6" />
-                            </div>
-                            Candidates & Invites
+                        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                            <Users className="w-5 h-5 text-blue-600" />
+                            Candidate Directory & Invites
                         </h1>
-                        <p className="text-sm text-gray-500 mt-1 ml-12">Manage your talent pool and assessments</p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                            Manage candidate invitations, tokens, and assessment progression
+                        </p>
                     </div>
-                    <div className="flex gap-3">
-                        <Button onClick={handleAutoHire} disabled={isProcesssing} className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-lg shadow-emerald-500/30 border-none transition-all hover:scale-105">
-                            <Zap className="w-4 h-4 mr-2" /> Auto-Hire Pipeline
+
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                        <Button 
+                            onClick={handleAutoHire} 
+                            disabled={isProcesssing} 
+                            variant="secondary" 
+                            size="sm"
+                            className="text-xs font-semibold text-teal-700 border-teal-200 hover:bg-teal-50"
+                        >
+                            <Zap className="w-3.5 h-3.5 mr-1 text-teal-600" /> Auto-Screen
                         </Button>
 
-                        <Button onClick={handleClearAllCandidates} disabled={isProcesssing || candidates.length === 0} variant="outline" className="text-red-600 border-red-200 hover:bg-red-50">
-                            <Trash2 className="w-4 h-4 mr-2" /> Clear All
-                        </Button>
-
-                        <div className="relative group">
+                        <div className="relative">
                             <input
                                 type="file"
                                 accept=".csv"
-                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
+                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                                 onChange={handleFileChange}
                             />
-                            <Button variant="secondary" disabled={isProcesssing} className="relative z-10 transition-all group-hover:bg-gray-100 border-gray-200">
-                                <Upload className="w-4 h-4 mr-2 text-indigo-500" />
+                            <Button variant="secondary" size="sm" disabled={isProcesssing} className="text-xs">
+                                <Upload className="w-3.5 h-3.5 mr-1 text-slate-500" />
                                 {isProcesssing ? 'Importing...' : 'Upload CSV'}
                             </Button>
                         </div>
-                        <Button onClick={() => setShowInviteModal(true)} className="shadow-lg shadow-indigo-500/30 transition-all hover:-translate-y-0.5">
-                            <Mail className="w-4 h-4 mr-2" /> Invite Candidate
+
+                        <Button 
+                            onClick={() => setShowInviteModal(true)} 
+                            variant="primary" 
+                            size="sm"
+                            className="text-xs"
+                        >
+                            <UserPlus className="w-3.5 h-3.5 mr-1" /> Invite Candidate
                         </Button>
                     </div>
                 </div>
 
-                <div className="relative max-w-7xl mx-auto w-full mt-6">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
-                    <input
-                        type="text"
-                        placeholder="Search candidates by name, email, or status..."
-                        className="w-full pl-12 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none transition-all shadow-sm"
-                    />
+                {/* Filters Row */}
+                <div className="flex flex-col sm:flex-row gap-3 max-w-7xl mx-auto w-full mt-4">
+                    <div className="relative flex-1">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+                        <input
+                            type="text"
+                            placeholder="Search by candidate name, email, or status..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                    </div>
+                    
+                    <select
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                        className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                        <option value="all">All Statuses</option>
+                        <option value="Invited">Invited</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Idle">Idle</option>
+                    </select>
+
+                    <select
+                        value={examFilter}
+                        onChange={(e) => setExamFilter(e.target.value)}
+                        className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-[200px]"
+                    >
+                        <option value="all">All Assessments</option>
+                        {exams.map(e => (
+                            <option key={e.id} value={e.id}>{e.title}</option>
+                        ))}
+                    </select>
+
+                    {(searchQuery || statusFilter !== 'all' || examFilter !== 'all') && (
+                        <button
+                            onClick={handleResetFilters}
+                            className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-2 border border-slate-200 rounded-lg bg-white flex items-center gap-1"
+                        >
+                            <X className="w-3.5 h-3.5" /> Reset
+                        </button>
+                    )}
                 </div>
             </div>
 
-            <main className="flex-1 p-8 max-w-7xl mx-auto w-full animate-slide-up">
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                    <table className="w-full text-left">
-                        <thead className="bg-gray-50/50 border-b border-gray-100">
+            {/* Candidates Table */}
+            <main className="flex-1 p-8 max-w-7xl mx-auto w-full">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50/70 border-b border-slate-200/80 text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
                             <tr>
-                                <th className="px-8 py-5 font-semibold text-xs uppercase text-gray-500 tracking-wider">Name</th>
-                                <th className="px-8 py-5 font-semibold text-xs uppercase text-gray-500 tracking-wider">Email</th>
-                                <th className="px-8 py-5 font-semibold text-xs uppercase text-gray-500 tracking-wider">Status</th>
-                                <th className="px-8 py-5 font-semibold text-xs uppercase text-gray-500 tracking-wider text-right">Actions</th>
+                                <th className="px-6 py-3.5">Candidate Name</th>
+                                <th className="px-6 py-3.5">Email Address</th>
+                                <th className="px-6 py-3.5">Assigned Assessment</th>
+                                <th className="px-6 py-3.5">Status</th>
+                                <th className="px-6 py-3.5 text-right">Actions</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-50">
-                            {candidates.length === 0 ? (
+                        <tbody className="divide-y divide-slate-100">
+                            {filteredCandidates.length === 0 ? (
                                 <tr>
-                                    <td colSpan={4} className="px-6 py-24 text-center text-gray-500">
-                                        <div className="flex flex-col items-center justify-center gap-4">
-                                            <div className="w-24 h-24 bg-indigo-50 rounded-full flex items-center justify-center mb-2 shadow-inner">
-                                                <UserPlus className="w-10 h-10 text-indigo-400" />
-                                            </div>
-                                            <h3 className="text-xl font-bold text-gray-900">No candidates yet</h3>
-                                            <p className="max-w-sm mx-auto text-gray-400 mb-4">Start by inviting individual candidates or upload a CSV to bulk import your talent pool.</p>
-                                            <Button onClick={() => setShowInviteModal(true)} className="px-8 shadow-lg shadow-indigo-500/20">
-                                                Add First Candidate
-                                            </Button>
-                                        </div>
+                                    <td colSpan={5} className="py-16 text-center text-slate-400">
+                                        <Users className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+                                        <p className="font-semibold text-slate-700 text-sm">No candidates found</p>
+                                        <p className="text-xs text-slate-400 mt-0.5">Invite a candidate or upload a CSV file to get started.</p>
                                     </td>
                                 </tr>
                             ) : (
-                                candidates.map((c, i) => (
-                                    <tr key={c.id} className="hover:bg-gray-50/80 transition-colors group">
-                                        <td className="px-8 py-5 font-medium text-gray-900 flex items-center gap-3">
-                                            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white
-                                                ${i % 3 === 0 ? 'bg-indigo-500' : i % 3 === 1 ? 'bg-purple-500' : 'bg-pink-500'}
-                                             `}>
-                                                {c.name.charAt(0).toUpperCase()}
+                                filteredCandidates.map((c) => (
+                                    <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
+                                        <td className="px-6 py-3.5 font-semibold text-slate-900">
+                                            <div className="flex items-center gap-2.5">
+                                                <div className="w-7 h-7 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs">
+                                                    {c.name.charAt(0).toUpperCase()}
+                                                </div>
+                                                <span>{c.name}</span>
                                             </div>
-                                            {c.name}
                                         </td>
-                                        <td className="px-8 py-5 text-gray-600">{c.email}</td>
-                                        <td className="px-8 py-5">
-                                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${c.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' :
-                                                c.status === 'In Progress' ? 'bg-blue-50 text-blue-700 border-blue-100' :
-                                                    'bg-gray-50 text-gray-600 border-gray-200'}`}>
-                                                {c.status === 'Completed' && <CheckCircle2 className="w-3 h-3 mr-1" />}
+                                        <td className="px-6 py-3.5 text-slate-600">{c.email}</td>
+                                        <td className="px-6 py-3.5 text-slate-600">
+                                            {exams.find(e => e.id === c.assignedExamId)?.title || <span className="text-slate-400 italic">None assigned</span>}
+                                        </td>
+                                        <td className="px-6 py-3.5">
+                                            <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold ${
+                                                c.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                                                c.status === 'In Progress' ? 'bg-blue-50 text-blue-700 border border-blue-200' :
+                                                'bg-slate-100 text-slate-700'
+                                            }`}>
                                                 {c.status}
                                             </span>
                                         </td>
-                                        <td className="px-8 py-5 text-right">
-                                            <div className="flex justify-end gap-3 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <td className="px-6 py-3.5 text-right">
+                                            <div className="flex items-center justify-end gap-2">
                                                 <button
                                                     onClick={() => handleCopyLink(c)}
-                                                    className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                                                    title="Copy Invite Link"
+                                                    className="px-2.5 py-1 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded text-xs font-semibold transition-colors flex items-center gap-1"
+                                                    title="Copy Assessment Link"
                                                 >
-                                                    <LinkIcon className="w-5 h-5" />
-                                                </button>
-                                                <button
-                                                    onClick={() => handleResendInvite(c)}
-                                                    disabled={isProcesssing}
-                                                    className="text-indigo-600 hover:text-indigo-800 text-sm font-semibold disabled:opacity-50"
-                                                >
-                                                    Resend Invite
+                                                    <LinkIcon className="w-3 h-3 text-slate-500" />
+                                                    <span>Link</span>
                                                 </button>
                                                 <button
                                                     onClick={() => handleDeleteCandidate(c.id, c.name)}
-                                                    disabled={isProcesssing}
-                                                    className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                                    className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
                                                     title="Delete Candidate"
                                                 >
-                                                    <Trash className="w-5 h-5" />
+                                                    <Trash2 className="w-3.5 h-3.5" />
                                                 </button>
                                             </div>
                                         </td>
                                     </tr>
-
                                 ))
                             )}
                         </tbody>
                     </table>
                 </div>
-            </main >
+            </main>
 
             {/* Invite Modal */}
-            {
-                showInviteModal && (
-                    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
-                        <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-8 animate-slide-up">
-                            <div className="flex justify-between items-center mb-6">
-                                <h2 className="text-2xl font-bold text-gray-900">Send Invitation</h2>
-                                <button onClick={() => setShowInviteModal(false)} className="text-gray-400 hover:text-gray-600 transition-colors">✕</button>
+            {showInviteModal && (
+                <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-xl max-w-md w-full border border-slate-200 p-6 space-y-4">
+                        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                            <h3 className="font-bold text-slate-900 text-base">Invite Candidate</h3>
+                            <button onClick={() => setShowInviteModal(false)} className="text-slate-400 hover:text-slate-600">
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleAddCandidate} className="space-y-4 text-xs">
+                            <div>
+                                <label className="block font-semibold text-slate-700 mb-1">Candidate Full Name</label>
+                                <input
+                                    required
+                                    type="text"
+                                    value={newParams.name}
+                                    onChange={e => setNewParams({ ...newParams, name: e.target.value })}
+                                    placeholder="e.g. Jane Doe"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
                             </div>
 
-                            <form onSubmit={handleAddCandidate} className="space-y-5">
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-700 mb-2">Candidate Name</label>
-                                    <input
-                                        required
-                                        value={newParams.name}
-                                        onChange={e => setNewParams({ ...newParams, name: e.target.value })}
-                                        className="w-full border border-gray-300 p-3 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                                        placeholder="e.g. Jane Doe"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-700 mb-2">Email Address</label>
-                                    <input
-                                        required
-                                        type="email"
-                                        value={newParams.email}
-                                        onChange={e => setNewParams({ ...newParams, email: e.target.value })}
-                                        className="w-full border border-gray-300 p-3 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                                        placeholder="e.g. jane@company.com"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-semibold text-gray-700 mb-2">Assign Assessment</label>
-                                    <div className="relative">
-                                        <select
-                                            className="w-full border border-gray-300 p-3 rounded-xl appearance-none bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all pr-10"
-                                            value={selectedExam}
-                                            onChange={e => setSelectedExam(e.target.value)}
-                                        >
-                                            <option value="">Select an assessment...</option>
-                                            {exams.map(e => (
-                                                <option key={e.id} value={e.id}>{e.title}</option>
-                                            ))}
-                                        </select>
-                                        <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-gray-500">▼</div>
-                                    </div>
-                                </div>
-                                <div className="flex gap-3 mt-8 pt-4 border-t border-gray-100">
-                                    <Button type="button" variant="secondary" onClick={() => setShowInviteModal(false)} className="flex-1 py-3">Cancel</Button>
-                                    <Button type="submit" disabled={isProcesssing} className="flex-1 py-3 shadow-lg shadow-indigo-500/20">
-                                        {isProcesssing ? 'Sending...' : 'Send Invite'}
-                                    </Button>
-                                </div>
-                            </form>
-                        </div>
+                            <div>
+                                <label className="block font-semibold text-slate-700 mb-1">Candidate Email Address</label>
+                                <input
+                                    required
+                                    type="email"
+                                    value={newParams.email}
+                                    onChange={e => setNewParams({ ...newParams, email: e.target.value })}
+                                    placeholder="jane.doe@candidate.com"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block font-semibold text-slate-700 mb-1">Assign Assessment</label>
+                                <select
+                                    value={selectedExam}
+                                    onChange={e => setSelectedExam(e.target.value)}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                >
+                                    <option value="">Choose an assessment...</option>
+                                    {exams.map(e => (
+                                        <option key={e.id} value={e.id}>{e.title}</option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowInviteModal(false)}
+                                    className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-xs font-medium"
+                                >
+                                    Cancel
+                                </button>
+                                <Button type="submit" variant="primary" size="sm" disabled={isProcesssing} className="text-xs">
+                                    {isProcesssing ? 'Sending Invite...' : 'Send Invitation'}
+                                </Button>
+                            </div>
+                        </form>
                     </div>
-                )
-            }
-        </div >
+                </div>
+            )}
+        </div>
     );
 };
