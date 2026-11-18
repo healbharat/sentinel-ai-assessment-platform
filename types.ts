@@ -433,12 +433,14 @@ export interface Review {
 
 export interface InterviewSlot {
   id: string;
-  timeLabel: string; // e.g., "14:00 - 14:06"
+  timeLabel: string; // e.g., "14:00 - 14:30"
   isBooked: boolean;
   bookedBy?: {
     name: string;
     email: string;
+    phone?: string;
     status?: 'Selected' | 'Rejected' | 'Pending';
+    notes?: string;
   };
   bookedAt?: string;
 }
@@ -446,15 +448,22 @@ export interface InterviewSlot {
 export interface InterviewSession {
   id: string;
   title: string;
+  category?: 'Technical' | 'HR' | 'Coding' | 'System Design' | 'General';
   date: string; // YYYY-MM-DD
   startTime: string; // HH:mm
   endTime: string; // HH:mm
   slotDuration: number;
+  bufferMinutes?: number;
   meetLink: string;
+  meetingPlatform?: 'google_meet' | 'zoom' | 'teams' | 'in_person' | 'other';
+  instructions?: string;
   slots: InterviewSlot[]; // Array of slots
   totalSlots: number;
   createdAt: string;
   organizationId?: string; // Multi-tenant isolation
+  evaluatorName?: string;
+  evaluatorEmail?: string;
+  evaluatorPin?: string;
 }
 
 export interface InterviewAccess {
