@@ -2,11 +2,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Camera, Mic, ShieldCheck, UserCheck, AlertOctagon, CheckCircle2, Wifi, Monitor, ArrowRight } from 'lucide-react';
+import { trackCandidateLifecycle } from '../services/candidateService';
 
 export const SystemCheckPage: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
-    const { token, candidateName, candidateId, examId } = location.state || {};
+    const { token, candidateName, candidateId, candidateEmail, examId, examTitle } = location.state || {};
 
     const [currentStep, setCurrentStep] = useState(0);
     const [checks, setChecks] = useState({
@@ -64,12 +65,19 @@ export const SystemCheckPage: React.FC = () => {
         if (videoStream) {
             videoStream.getTracks().forEach(track => track.stop());
         }
+        if (candidateId) {
+            trackCandidateLifecycle(candidateId, 'SYSTEM_CHECK', token).catch(e =>
+                console.warn("Failed tracking system check:", e)
+            );
+        }
         navigate('/exam', {
             state: {
                 token,
                 candidateName: candidateName || 'Candidate',
-                candidateId: candidateId || 'candidate@exam.com',
-                examId
+                candidateId: candidateId || candidateEmail || 'candidate@exam.com',
+                candidateEmail: candidateEmail || candidateId,
+                examId,
+                examTitle
             }
         });
     };

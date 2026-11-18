@@ -13,6 +13,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { CreateAssessment } from './pages/CreateAssessment';
 import { QuestionBank } from './pages/QuestionBank';
 import { CandidatesPage } from './pages/CandidatesPage';
+import { CandidateDetailPage } from './pages/CandidateDetailPage';
 import { ExamEntryPage } from './pages/ExamEntryPage';
 import { SystemCheckPage } from './pages/SystemCheckPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
@@ -76,6 +77,7 @@ const App: React.FC = () => {
               <Route element={<RequireAuth><DashboardLayout /></RequireAuth>}>
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/candidates" element={<CandidatesPage />} />
+                <Route path="/candidates/:candidateId" element={<CandidateDetailPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/question-bank" element={<QuestionBank />} />
                 <Route path="/result-details" element={<ResultDetailsPage />} />

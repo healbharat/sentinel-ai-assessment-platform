@@ -194,41 +194,140 @@ export interface AuditLog {
 }
 
 export interface CandidateResult {
+  id?: string;
   candidateId: string;
   candidateName: string;
+  candidateEmail?: string;
+  examId?: string;
+  examTitle?: string;
+  organizationId?: string; // Multi-tenant isolation
+  attemptId?: string;
   score: number;
+  totalMarks?: number;
+  maxScore?: number;
+  percentage?: number;
   cheatScore: number;
-  status: 'Selected' | 'Rejected' | 'Pending';
+  status: 'Selected' | 'Rejected' | 'Pending' | 'Shortlisted' | 'Under Review';
   completedAt: string;
+  startedAt?: string;
+  timeTakenMinutes?: number;
   breakdown: {
     mcq: number;
     coding: number;
+    [key: string]: number;
   };
-  timeTakenMinutes?: number;
-  recordingUrl?: string; // New field for playback
-  department?: string; // New field for College/Admin view
-  organizationId?: string; // Multi-tenant isolation
+  roundScores?: Array<{
+    roundId: string;
+    title: string;
+    score: number;
+    maxScore: number;
+    passed: boolean;
+  }>;
+  recordingUrl?: string; // For playback
+  department?: string; // For College/Admin view
   progressId?: string;
+  screeningStatus?: 'RECOMMENDED_FOR_REVIEW' | 'NEEDS_HUMAN_REVIEW' | 'BELOW_DEFINED_SCORE_THRESHOLD' | 'SHORTLISTED' | 'REJECTED' | 'RETEST_REQUESTED';
+  screeningNotes?: string;
+  reviewerNotes?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export type CandidateLifecycleStatus = 
+  | 'NOT_INVITED'
+  | 'INVITED'
+  | 'EMAIL_DELIVERED'
+  | 'INVITE_OPENED'
+  | 'LINK_OPENED'
+  | 'SYSTEM_CHECK'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'UNDER_REVIEW'
+  | 'SHORTLISTED'
+  | 'REJECTED'
+  | 'EXPIRED';
+
+export interface CandidateActivityLog {
+  event: string;
+  timestamp: string;
+  details?: string;
+  actor?: string;
 }
 
 export interface CandidateProfile {
   id: string;
   name: string;
   email: string;
-  status: 'Idle' | 'Invited' | 'In Progress' | 'Completed';
+  phone?: string;
+  status: CandidateLifecycleStatus | 'Idle' | 'Invited' | 'In Progress' | 'Completed'; // Backward compatible
   assignedExamId?: string;
+  assignedExamTitle?: string;
   invitedAt?: string;
   organizationId?: string; // Multi-tenant isolation
+  invitationStatus?: 'NOT_SENT' | 'QUEUED' | 'SENDING' | 'SENT' | 'DELIVERED' | 'BOUNCED' | 'FAILED';
+  assessmentStatus?: 'NOT_STARTED' | 'LINK_OPENED' | 'SYSTEM_CHECK' | 'IN_PROGRESS' | 'COMPLETED' | 'EXPIRED' | 'ABANDONED';
+  screeningStatus?: 'PENDING' | 'RECOMMENDED_FOR_REVIEW' | 'NEEDS_HUMAN_REVIEW' | 'BELOW_DEFINED_SCORE_THRESHOLD' | 'SHORTLISTED' | 'REJECTED' | 'RETEST_REQUESTED';
+  score?: number;
+  lastActivityAt?: string;
+  notes?: string;
+  tags?: string[];
+  attemptsCount?: number;
+  attemptLimit?: number;
+  activeInvitationToken?: string;
+  activeInvitationExpiresAt?: string;
+  history?: CandidateActivityLog[];
 }
 
 export interface Invitation {
+  id?: string;
   token: string;
   examId: string;
+  examTitle?: string;
   candidateEmail: string;
   candidateName: string;
+  candidateId?: string;
+  organizationId?: string; // Multi-tenant isolation
+  createdAt?: string;
   expiresAt: string;
   used: boolean;
-  organizationId?: string; // Multi-tenant isolation
+  usedAt?: string;
+  attemptLimit?: number;
+  attemptsUsed?: number;
+  instructions?: string;
+  status?: 'PENDING' | 'OPENED' | 'IN_PROGRESS' | 'COMPLETED' | 'EXPIRED' | 'REVOKED';
+  emailDeliveryStatus?: 'QUEUED' | 'SENDING' | 'SENT' | 'DELIVERED' | 'BOUNCED' | 'FAILED';
+  emailSentAt?: string;
+  emailError?: string;
+  linkOpenedAt?: string;
+  systemCheckedAt?: string;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface AutoScreenConfig {
+  assessmentId: string;
+  minTechnicalScore: number;
+  minAptitudeScore: number;
+  maxProctoringRisk: number;
+  requiredSkills?: string[];
+  screeningWeightages?: {
+    technical: number;
+    aptitude: number;
+    proctoring: number;
+  };
+  includeProctoringIncidents: boolean;
+}
+
+export interface AutoScreenResult {
+  candidateId: string;
+  candidateName: string;
+  email: string;
+  score: number;
+  cheatScore: number;
+  classification: 'RECOMMENDED_FOR_REVIEW' | 'NEEDS_HUMAN_REVIEW' | 'BELOW_DEFINED_SCORE_THRESHOLD';
+  reasons: string[];
+  reviewed: boolean;
+  decision?: 'SHORTLIST' | 'REJECT' | 'RETEST';
 }
 
 // --- ROUND ARCHITECTURE ---

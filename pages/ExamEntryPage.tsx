@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { validateToken } from '../services/candidateService';
+import { validateToken, trackCandidateLifecycle } from '../services/candidateService';
 import { Button } from '../components/ui/Button';
 import { ShieldCheck, AlertTriangle, Monitor, Globe, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Invitation } from '../types';
@@ -25,6 +25,12 @@ export const ExamEntryPage: React.FC = () => {
                 const validInvite = await validateToken(token);
                 if (validInvite) {
                     setInvite(validInvite);
+                    // Real-time lifecycle transition: Candidate has opened the link
+                    if (validInvite.candidateId) {
+                        trackCandidateLifecycle(validInvite.candidateId, 'INVITE_OPENED', token).catch(e => 
+                            console.warn("Failed tracking link opened:", e)
+                        );
+                    }
                 } else {
                     setError('This assessment link has expired or has already been used.');
                 }
@@ -46,7 +52,10 @@ export const ExamEntryPage: React.FC = () => {
                 state: {
                     token,
                     candidateName: invite?.candidateName,
-                    candidateId: invite?.candidateEmail
+                    candidateId: invite?.candidateId || invite?.candidateEmail,
+                    candidateEmail: invite?.candidateEmail,
+                    examId: invite?.examId,
+                    examTitle: invite?.examTitle
                 }
             });
         }, 150);

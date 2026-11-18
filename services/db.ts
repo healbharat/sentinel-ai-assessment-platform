@@ -292,8 +292,27 @@ class DatabaseService {
         return list.filter(c => belongsToTenant(c, orgId, isSuperAdmin));
     }
 
+    async getCandidateById(id: string) {
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.CANDIDATES, id)));
+            if (snap.exists()) return { id: snap.id, ...snap.data() } as unknown as CandidateProfile;
+        } catch (e) {
+            console.error("Error get candidate by ID", e);
+        }
+        const all = await this.getAll<CandidateProfile>(COLS.CANDIDATES);
+        return all.find(c => c.id === id);
+    }
+
     async addCandidate(c: CandidateProfile) {
         return this.add(COLS.CANDIDATES, c, c.id);
+    }
+
+    async updateCandidate(id: string, updates: Partial<CandidateProfile>) {
+        try {
+            await setDoc(doc(db, COLS.CANDIDATES, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error updating candidate:", e);
+        }
     }
 
     async deleteCandidate(id: string) {
@@ -339,7 +358,26 @@ class DatabaseService {
         return list.filter(inv => belongsToTenant(inv, orgId, isSuperAdmin));
     }
 
-    async addInvitation(inv: Invitation) { return this.add(COLS.INVITATIONS, inv); }
+    async addInvitation(inv: Invitation) { 
+        const id = inv.id || `inv-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
+        return this.add(COLS.INVITATIONS, { ...inv, id }, id); 
+    }
+
+    async updateInvitation(id: string, updates: Partial<Invitation>) {
+        try {
+            await setDoc(doc(db, COLS.INVITATIONS, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error updating invitation:", e);
+        }
+    }
+
+    async deleteInvitation(id: string) {
+        try {
+            await deleteDoc(doc(db, COLS.INVITATIONS, id));
+        } catch (e) {
+            console.error("Error delete invitation", e);
+        }
+    }
 
     async getInvitation(token: string) {
         const q = query(collection(db, COLS.INVITATIONS), where('token', '==', token));
@@ -348,13 +386,48 @@ class DatabaseService {
         return { id: snap.docs[0].id, ...snap.docs[0].data() } as unknown as Invitation;
     }
 
+    subscribeToInvitations(callback: (data: Invitation[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
+        const q = query(collection(db, COLS.INVITATIONS));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as Invitation))
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to invitations:", err);
+            callback([]);
+        });
+    }
+
     // --- RESULTS ---
     async getResults(orgId?: string, isSuperAdmin: boolean = false) { 
         const list = await this.getAll<CandidateResult>(COLS.RESULTS); 
         return list.filter(res => belongsToTenant(res, orgId, isSuperAdmin));
     }
 
-    async saveResult(res: CandidateResult) { return this.add(COLS.RESULTS, res); }
+    async getResultById(id: string) {
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.RESULTS, id)));
+            if (snap.exists()) return { id: snap.id, ...snap.data() } as unknown as CandidateResult;
+        } catch (e) {
+            console.error("Error getting result by ID", e);
+        }
+        const all = await this.getAll<CandidateResult>(COLS.RESULTS);
+        return all.find(r => r.id === id);
+    }
+
+    async saveResult(res: CandidateResult) { 
+        const id = res.id || `res-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
+        return this.add(COLS.RESULTS, { ...res, id }, id); 
+    }
+
+    async updateResult(id: string, updates: Partial<CandidateResult>) {
+        try {
+            await setDoc(doc(db, COLS.RESULTS, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error update result", e);
+        }
+    }
 
     async deleteResult(id: string) {
         try {

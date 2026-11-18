@@ -11,13 +11,14 @@ import { ChevronRight, ChevronLeft, Flag, Code, ShieldAlert, Maximize2, BrainCir
 import { ProctorEvent, QuestionCategory, RoundType, Exam } from '../types';
 import { evaluateExam } from '../services/evaluationService';
 import { sendCandidateResultEmail, sendAdminSummaryEmail } from '../services/emailService';
+import { trackCandidateLifecycle } from '../services/candidateService';
 
 import { CodeEditor } from '../components/CodeEditor';
 
 export const ExamInterface: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { candidateName: stateName, candidateId: stateId, examId } = location.state || {};
+  const { candidateName: stateName, candidateId: stateId, candidateEmail: stateEmail, examId, token } = location.state || {};
   const [dynamicExam, setDynamicExam] = useState<Exam | null>(null);
 
   useEffect(() => {
@@ -166,38 +167,59 @@ export const ExamInterface: React.FC = () => {
 
   // Security Features
   const [codeValue, setCodeValue] = useState('');
+  const [candidateAnswers, setCandidateAnswers] = useState<Record<string, any>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // User ID for Watermark (simulated)
-  // User ID for Watermark
   const candidateId = useMemo(() => stateId || `CAND-${Math.floor(Math.random() * 10000)}`, [stateId]);
   const candidateName = stateName || 'Current User';
 
-
-
-  // Update code value when question changes if needed, but usually we persist it per question
-  // For simplicity in this demo, we just reset or carry over if it's coding type.
+  // Update code value & selected option when question changes
   useEffect(() => {
     const q = questions[currentQuestionIndex];
-    if (q && q.type === 'CODING') {
-      setCodeValue(q.codeTemplate || '');
+    if (q) {
+      if (q.type === 'CODING') {
+        const savedCode = candidateAnswers[q.id];
+        setCodeValue(savedCode !== undefined ? savedCode : (q.codeTemplate || ''));
+      }
+      const savedAns = candidateAnswers[q.id];
+      setSelectedOption(savedAns !== undefined ? savedAns : null);
     }
-    // Reset selection for new question
-    setSelectedOption(null);
-  }, [currentQuestionIndex, questions]);
-
+  }, [currentQuestionIndex, questions, candidateAnswers]);
 
   const currentQuestion = questions[currentQuestionIndex];
 
+  const handleSelectOption = (idx: number) => {
+    setSelectedOption(idx);
+    if (currentQuestion) {
+      setCandidateAnswers(prev => ({
+        ...prev,
+        [currentQuestion.id]: idx
+      }));
+    }
+  };
 
-
+  const handleCodeChange = (newCode: string) => {
+    setCodeValue(newCode);
+    if (currentQuestion) {
+      setCandidateAnswers(prev => ({
+        ...prev,
+        [currentQuestion.id]: newCode
+      }));
+    }
+  };
 
   const handleRoundSubmit = async () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
 
-    // 1. Evaluate Current Round
-    // In real app, pass user answers.
-    const evalResult = await evaluateExam([]);
+    // 1. Evaluate Current Round using real candidate answers
+    const evalResult = await evaluateExam({
+      candidateId,
+      examId: dynamicExam?.id || examId || 'EXAM-001',
+      answers: candidateAnswers,
+      questions: currentRound.questions,
+      proctorEvents: logs,
+      passingScore: (currentRound as any).passingScore || 0
+    });
     const roundScore = evalResult.score;
 
     // Check if passed
@@ -209,19 +231,36 @@ export const ExamInterface: React.FC = () => {
 
     if (!passed) {
       // FAILED ROUND -> Terminate Assessment
+      const finalScore = Math.round((cumulativeScore + roundScore) / (currentRoundIndex + 1));
       const finalResult: any = {
         candidateId,
         candidateName: candidateName,
-        candidateEmail: candidateId, // Ensure Email is saved
+        candidateEmail: stateEmail || candidateId,
         examId: dynamicExam?.id || examId || 'EXAM-001',
-        score: Math.round((cumulativeScore + roundScore) / (currentRoundIndex + 1)), // Avg score
+        examTitle: dynamicExam?.title || 'Assessment',
+        score: finalScore,
+        percentage: finalScore,
         status: 'Rejected',
+        screeningStatus: 'BELOW_DEFINED_SCORE_THRESHOLD',
         completedAt: new Date().toISOString(),
         breakdown: { ...evalResult.breakdown, roundFail: currentRound.title },
+        roundScores: [
+          {
+            roundId: currentRound.id,
+            title: currentRound.title,
+            score: roundScore,
+            maxScore: 100,
+            passed: false
+          }
+        ],
         recordingUrl
       };
-      await saveResult(finalResult);
-      sendCandidateResultEmail(finalResult, "candidate@example.com");
+      await db.saveResult(finalResult);
+      if (candidateId) {
+        await trackCandidateLifecycle(candidateId, 'COMPLETED', token);
+        await db.updateCandidate(candidateId, { score: finalScore, status: 'COMPLETED', assessmentStatus: 'COMPLETED' });
+      }
+      sendCandidateResultEmail(finalResult, stateEmail || "candidate@example.com");
       navigate('/finish', { state: { result: finalResult } });
       return;
     }
@@ -235,19 +274,37 @@ export const ExamInterface: React.FC = () => {
       setIsSubmitting(false);
     } else {
       // FINAL ROUND COMPLETED
+      const finalScore = Math.round((cumulativeScore + roundScore) / (currentRoundIndex + 1));
       const finalResult: any = {
         candidateId,
         candidateName: candidateName,
-        candidateEmail: candidateId, // Ensure Email is saved
+        candidateEmail: stateEmail || candidateId,
         examId: dynamicExam?.id || examId || 'EXAM-001',
-        score: Math.round((cumulativeScore + roundScore) / (currentRoundIndex + 1)),
+        examTitle: dynamicExam?.title || 'Assessment',
+        score: finalScore,
+        percentage: finalScore,
+        cheatScore: Math.min(100, Math.round(cheatScore)),
         status: 'Selected',
+        screeningStatus: 'RECOMMENDED_FOR_REVIEW',
         completedAt: new Date().toISOString(),
         breakdown: evalResult.breakdown,
+        roundScores: [
+          {
+            roundId: currentRound.id,
+            title: currentRound.title,
+            score: roundScore,
+            maxScore: 100,
+            passed: true
+          }
+        ],
         recordingUrl
       };
-      await saveResult(finalResult);
-      sendCandidateResultEmail(finalResult, "candidate@example.com");
+      await db.saveResult(finalResult);
+      if (candidateId) {
+        await trackCandidateLifecycle(candidateId, 'COMPLETED', token);
+        await db.updateCandidate(candidateId, { score: finalScore, status: 'COMPLETED', assessmentStatus: 'COMPLETED' });
+      }
+      sendCandidateResultEmail(finalResult, stateEmail || "candidate@example.com");
       sendAdminSummaryEmail(finalResult, "hr@sentinel.ai");
       navigate('/finish', { state: { result: finalResult } });
     }
@@ -260,16 +317,23 @@ export const ExamInterface: React.FC = () => {
     const finalResult: any = {
       candidateId,
       candidateName: candidateName,
-      candidateEmail: candidateId,
-      examId: 'EXAM-001',
+      candidateEmail: stateEmail || candidateId,
+      examId: dynamicExam?.id || examId || 'EXAM-001',
+      examTitle: dynamicExam?.title || 'Assessment',
       score: 0,
+      percentage: 0,
       status: 'Rejected',
+      screeningStatus: 'REJECTED',
       completedAt: new Date().toISOString(),
       breakdown: { reason },
       recordingUrl
     };
-    await saveResult(finalResult);
-    sendCandidateResultEmail(finalResult, "candidate@example.com");
+    await db.saveResult(finalResult);
+    if (candidateId) {
+      await trackCandidateLifecycle(candidateId, 'COMPLETED', token);
+      await db.updateCandidate(candidateId, { score: 0, status: 'COMPLETED', assessmentStatus: 'COMPLETED' });
+    }
+    sendCandidateResultEmail(finalResult, stateEmail || "candidate@example.com");
     navigate('/finish', { state: { result: finalResult } });
   };
 
@@ -458,7 +522,13 @@ export const ExamInterface: React.FC = () => {
           <Button 
             variant="primary" 
             size="lg" 
-            onClick={() => { try { requestFullScreen(); } catch (e) { console.error(e); } setIsRoundStarted(true); }} 
+            onClick={() => { 
+              try { requestFullScreen(); } catch (e) { console.error(e); } 
+              setIsRoundStarted(true); 
+              if (candidateId) {
+                trackCandidateLifecycle(candidateId, 'IN_PROGRESS', token).catch(e => console.warn(e));
+              }
+            }} 
             className="w-full text-sm font-semibold"
           >
             Start Assessment Round
@@ -539,7 +609,7 @@ export const ExamInterface: React.FC = () => {
                     name="option"
                     className="h-4 w-4 text-blue-600 border-slate-300 focus:ring-blue-500"
                     checked={selectedOption === idx}
-                    onChange={() => setSelectedOption(idx)}
+                    onChange={() => handleSelectOption(idx)}
                   />
                   <span className="ml-3">{opt}</span>
                 </label>
@@ -591,7 +661,7 @@ export const ExamInterface: React.FC = () => {
               <CodeEditor
                 initialCode={codeValue}
                 language={activeLanguage}
-                onChange={setCodeValue}
+                onChange={handleCodeChange}
                 onRun={handleRunCode}
                 onLanguageChange={setActiveLanguage}
                 isRunning={isRunningTests}
