@@ -8,9 +8,25 @@ const DEFAULT_SETTINGS: OrganizationSettings = {
     securityLevel: 'high',
     emailBranding: true,
     plan: 'Free',
-    primaryColor: '#4f46e5', // Indigo-600
-    secondaryColor: '#ec4899', // Pink-500
-    fontFamily: 'Inter, sans-serif'
+    primaryColor: '#2563eb', // Blue-600
+    secondaryColor: '#0d9488', // Teal-600
+    fontFamily: 'Inter, sans-serif',
+    emailEnabled: true,
+    officialEmail: 'admin@sentinel.ai',
+    phone: '+1 (555) 019-2834',
+    website: 'https://sentinel.ai',
+    address: '100 Enterprise Way, Suite 400',
+    city: 'San Francisco',
+    state: 'CA',
+    country: 'United States',
+    authPersonName: 'Super Admin',
+    authPersonDesignation: 'Platform Administrator',
+    notifyOnCompletion: true,
+    notifyOnIntegrityFlag: true,
+    proctoringSensitivity: 'high',
+    tabSwitchLimit: 3,
+    fullscreenRequired: true,
+    audioMonitoring: true
 };
 
 interface SettingsContextType {

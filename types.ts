@@ -419,6 +419,21 @@ export interface OrganizationSettings {
   secondaryColor: string;
   fontFamily: string;
   emailEnabled?: boolean;
+  officialEmail?: string;
+  phone?: string;
+  website?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  authPersonName?: string;
+  authPersonDesignation?: string;
+  notifyOnCompletion?: boolean;
+  notifyOnIntegrityFlag?: boolean;
+  proctoringSensitivity?: 'standard' | 'high' | 'strict';
+  tabSwitchLimit?: number;
+  fullscreenRequired?: boolean;
+  audioMonitoring?: boolean;
 }
 
 export interface Review {
