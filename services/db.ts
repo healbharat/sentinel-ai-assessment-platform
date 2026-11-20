@@ -217,6 +217,14 @@ class DatabaseService {
         return this.add(COLS.REVIEWS, review);
     }
 
+    async deleteReview(id: string) {
+        try {
+            await deleteDoc(doc(db, COLS.REVIEWS, id));
+        } catch (e) {
+            console.error("Error deleting review", e);
+        }
+    }
+
     subscribeToQuestions(callback: (data: Question[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
         const q = query(collection(db, COLS.QUESTIONS));
         return onSnapshot(q, (snap) => {

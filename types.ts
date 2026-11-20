@@ -429,6 +429,9 @@ export interface Review {
   comment: string;
   createdAt: string;
   organizationId?: string; // Multi-tenant isolation
+  sentiment?: 'Positive' | 'Neutral' | 'Critical';
+  category?: string;
+  assessmentTitle?: string;
 }
 
 export interface InterviewSlot {
