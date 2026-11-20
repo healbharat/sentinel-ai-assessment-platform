@@ -19,7 +19,7 @@ export const sendInvitationEmail = async (
     invitation: Invitation, 
     recipientEmail?: string
 ): Promise<EmailDispatchResult> => {
-    const toEmail = (recipientEmail || invitation.candidateEmail).trim().toLowerCase();
+    const toEmail = (recipientEmail || invitation.candidateEmail || '').trim().toLowerCase();
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://assessment-platform-2bfc2.web.app';
     const link = `${origin}/start/${invitation.token}`;
 
@@ -88,7 +88,7 @@ export const sendInvitationEmail = async (
  * Dispatch Candidate Result Email
  */
 export const sendCandidateResultEmail = async (result: any, recipientEmail: string): Promise<EmailDispatchResult> => {
-    const toEmail = recipientEmail.trim().toLowerCase();
+    const toEmail = (recipientEmail || '').trim().toLowerCase();
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://assessment-platform-2bfc2.web.app';
 
     try {

@@ -70,11 +70,11 @@ export const addCandidate = async (
     actor: string = 'Administrator'
 ): Promise<CandidateProfile> => {
     const tenantOrgId = params.organizationId || HEAL_BHARAT_ORG_ID;
-    const cleanEmail = params.email.trim().toLowerCase();
+    const cleanEmail = (params.email || '').trim().toLowerCase();
 
     // Check if candidate already exists for this tenant
     const existingList = await db.getCandidates(tenantOrgId);
-    const existing = existingList.find(c => c.email.toLowerCase() === cleanEmail);
+    const existing = existingList.find(c => (c.email || '').toLowerCase() === cleanEmail);
 
     if (existing) {
         // Reuse candidate profile and update assignment if provided
@@ -91,7 +91,7 @@ export const addCandidate = async (
 
     const newCandidate: CandidateProfile = {
         id: `cand_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-        name: params.name.trim(),
+        name: (params.name || '').trim() || cleanEmail,
         email: cleanEmail,
         phone: params.phone?.trim(),
         status: params.assignedExamId ? 'INVITED' : 'NOT_INVITED',
@@ -138,8 +138,8 @@ export const createInvitation = async (
         examId: params.examId,
         examTitle: params.examTitle,
         candidateId: params.candidateId,
-        candidateEmail: params.candidateEmail.trim().toLowerCase(),
-        candidateName: params.candidateName.trim(),
+        candidateEmail: (params.candidateEmail || '').trim().toLowerCase(),
+        candidateName: (params.candidateName || '').trim() || 'Candidate',
         organizationId: tenantOrgId,
         createdAt: new Date().toISOString(),
         expiresAt,
