@@ -347,7 +347,8 @@ export const generateAIQuestions = async (paramsOrPrompt: string | GenerateQuest
         ? params.questionTypes 
         : [QuestionType.MCQ];
 
-    const apiKey = params.apiKey || (typeof window !== 'undefined' ? localStorage.getItem('sentinel_gemini_api_key') : null) || '';
+    const envKey = (typeof process !== 'undefined' && process.env ? (process.env.GEMINI_API_KEY || process.env.API_KEY) : '') || '';
+    const apiKey = params.apiKey || (typeof window !== 'undefined' ? localStorage.getItem('sentinel_gemini_api_key') : null) || envKey || '';
 
     // Step 1: Try proxy server `/api/assessments/generate-questions`
     try {

@@ -108,5 +108,38 @@ service cloud.firestore {
     match /companies/{companyId} {
       allow read, write: if true;
     }
+
+    // Enterprise Super Admin 360 Collections
+    match /subscriptions/{id} {
+      allow read, write: if true;
+    }
+
+    match /invoices/{id} {
+      allow read, write: if true;
+    }
+
+    match /security_incidents/{id} {
+      allow read, write: if true;
+    }
+
+    match /emergency_actions/{id} {
+      allow read, write: if true;
+    }
+
+    match /support_tickets/{id} {
+      allow read, write: if true;
+    }
+
+    match /system_config/{id} {
+      allow read, write: if true;
+    }
+
+    match /platform_releases/{id} {
+      allow read, write: if true;
+    }
+
+    match /subscription_plans/{id} {
+      allow read, write: if true;
+    }
   }
 }

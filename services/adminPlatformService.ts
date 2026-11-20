@@ -163,6 +163,7 @@ class AdminPlatformService {
     const current = this.getGlobalConfig();
     const updated = { ...current, ...updates };
     localStorage.setItem(this.CONFIG_KEY, JSON.stringify(updated));
+    db.saveSystemConfig(updated).catch(() => {});
 
     db.addLog({
       actor,
@@ -205,6 +206,7 @@ class AdminPlatformService {
     if (idx >= 0) list[idx] = sub;
     else list.push(sub);
     localStorage.setItem(this.SUBSCRIPTIONS_KEY, JSON.stringify(list));
+    db.saveSubscription(sub).catch(() => {});
   }
 
   // --- INVOICES & BILLING ---
@@ -277,6 +279,7 @@ class AdminPlatformService {
     if (idx >= 0) list[idx] = inv;
     else list.unshift(inv);
     localStorage.setItem(this.INVOICES_KEY, JSON.stringify(list));
+    db.saveInvoice(inv).catch(() => {});
   }
 
   // --- SECURITY INCIDENTS ---
@@ -326,6 +329,7 @@ class AdminPlatformService {
     };
     list.unshift(newInc);
     localStorage.setItem(this.INCIDENTS_KEY, JSON.stringify(list));
+    db.saveSecurityIncident(newInc).catch(() => {});
 
     db.addLog({
       actor: 'Security Operations Center',
@@ -384,6 +388,7 @@ class AdminPlatformService {
 
     list.unshift(log);
     localStorage.setItem(this.EMERGENCY_KEY, JSON.stringify(list));
+    await db.saveEmergencyAction(log).catch(() => {});
 
     await db.addLog({
       actor: `${params.initiatedBy} (${params.initiatorRole})`,
@@ -473,6 +478,7 @@ class AdminPlatformService {
     if (idx >= 0) list[idx] = ticket;
     else list.unshift(ticket);
     localStorage.setItem(this.TICKETS_KEY, JSON.stringify(list));
+    db.saveSupportTicket(ticket).catch(() => {});
   }
 
   // --- PLATFORM HEALTH TELEMETRY ---

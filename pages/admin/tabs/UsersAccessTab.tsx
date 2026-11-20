@@ -29,7 +29,12 @@ export const UsersAccessTab: React.FC<UsersAccessTabProps> = ({ showToast }) => 
   };
 
   useEffect(() => {
-    loadUsers();
+    setLoading(true);
+    const unsub = db.subscribeToUsers((allUsers) => {
+      setUsers(allUsers);
+      setLoading(false);
+    }, undefined, true);
+    return () => unsub();
   }, []);
 
   const filteredUsers = users.filter(u => {
@@ -43,10 +48,15 @@ export const UsersAccessTab: React.FC<UsersAccessTabProps> = ({ showToast }) => 
     return matchSearch && matchRole;
   });
 
-  const handleToggleStatus = (u: any) => {
+  const handleToggleStatus = async (u: any) => {
     const newStatus = u.status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
-    showToast(`User ${u.name} status updated to ${newStatus}.`, 'info');
-    setUsers(prev => prev.map(item => item.id === u.id ? { ...item, status: newStatus } : item));
+    try {
+      await db.updateUser(u.id, { status: newStatus } as any);
+      showToast(`User ${u.name} status updated to ${newStatus}.`, 'info');
+    } catch (e) {
+      console.error(e);
+      showToast(`Failed to update status for ${u.name}.`, 'error');
+    }
   };
 
   return (

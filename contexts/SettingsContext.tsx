@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { OrganizationSettings } from '../types';
+import { db } from '../services/db';
 
 const DEFAULT_SETTINGS: OrganizationSettings = {
     orgName: 'Sentinel AI',
@@ -39,17 +40,40 @@ const SettingsContext = createContext<SettingsContextType | undefined>(undefined
 export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [settings, setSettings] = useState<OrganizationSettings>(DEFAULT_SETTINGS);
 
+    const getTenantOrgId = () => {
+        try {
+            const authUserRaw = localStorage.getItem('sentinel_auth_user');
+            if (authUserRaw) {
+                const parsed = JSON.parse(authUserRaw);
+                if (parsed.organizationId) return parsed.organizationId;
+            }
+        } catch {}
+        return 'org_heal_bharat';
+    };
+
     useEffect(() => {
         const stored = localStorage.getItem('sentinel_org_settings');
         if (stored) {
             setSettings(JSON.parse(stored));
         }
+
+        const orgId = getTenantOrgId();
+        const unsub = db.subscribeToOrgSettings(orgId, (liveSettings) => {
+            if (liveSettings) {
+                setSettings(prev => ({ ...prev, ...liveSettings }));
+                localStorage.setItem('sentinel_org_settings', JSON.stringify({ ...settings, ...liveSettings }));
+            }
+        });
+
+        return () => unsub();
     }, []);
 
     const updateSettings = (newSettings: Partial<OrganizationSettings>) => {
         setSettings(prev => {
             const updated = { ...prev, ...newSettings };
             localStorage.setItem('sentinel_org_settings', JSON.stringify(updated));
+            const orgId = getTenantOrgId();
+            db.saveOrgSettings(orgId, updated).catch(() => {});
             return updated;
         });
     };

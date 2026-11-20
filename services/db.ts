@@ -6,7 +6,9 @@ import {
 import { 
     User, Exam, CandidateResult, CandidateProfile, Invitation, 
     Question, QuestionType, AuditLog, Organization, OrganizationStatus, OrganizationPlan,
-    Review, InterviewSession, InterviewAccess, SelectedStudent, TaskSubmission, InternshipSubmission 
+    Review, InterviewSession, InterviewAccess, SelectedStudent, TaskSubmission, InternshipSubmission,
+    OrganizationSubscription, PlatformInvoice, SecurityIncident, EmergencyActionLog, PlatformSupportTicket,
+    GlobalSystemConfig, PlatformUpdateRelease, SubscriptionPlanDef, OrganizationSettings
 } from '../types';
 import { FULL_QUESTION_BANK } from '../data/mockQuestions';
 import { 
@@ -31,7 +33,16 @@ const COLS = {
     INTERVIEW_ACCESS: 'interview_access',
     SELECTED_STUDENTS: 'selected_students',
     TASK_SUBMISSIONS: 'task_submissions',
-    INTERNSHIP_SUBMISSIONS: 'internship_submissions'
+    INTERNSHIP_SUBMISSIONS: 'internship_submissions',
+    SUBSCRIPTIONS: 'subscriptions',
+    INVOICES: 'invoices',
+    SECURITY_INCIDENTS: 'security_incidents',
+    EMERGENCY_ACTIONS: 'emergency_actions',
+    SUPPORT_TICKETS: 'support_tickets',
+    SYSTEM_CONFIG: 'system_config',
+    PLATFORM_RELEASES: 'platform_releases',
+    SUBSCRIPTION_PLANS: 'subscription_plans',
+    SETTINGS: 'settings'
 };
 
 const SEED_QUESTIONS: Question[] = [
@@ -258,10 +269,48 @@ class DatabaseService {
         return null;
     }
 
+    subscribeToUsers(callback: (data: User[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
+        const q = query(collection(db, COLS.USERS));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as User));
+            if (!orgId && isSuperAdmin) {
+                callback(list);
+            } else if (orgId) {
+                callback(list.filter(u => u.organizationId === orgId));
+            } else {
+                callback(list);
+            }
+        }, (err) => {
+            console.error("Error subscribing to users:", err);
+            callback([]);
+        });
+    }
+
+    async updateUser(id: string, updates: Partial<User>) {
+        try {
+            await setDoc(doc(db, COLS.USERS, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error updating user:", e);
+        }
+    }
+
     // --- EXAMS ---
     async getExams(orgId?: string, isSuperAdmin: boolean = false) { 
         const all = await this.getAll<Exam>(COLS.EXAMS); 
         return all.filter(e => belongsToTenant(e, orgId, isSuperAdmin));
+    }
+
+    subscribeToExams(callback: (data: Exam[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
+        const q = query(collection(db, COLS.EXAMS));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as Exam))
+                .filter(e => belongsToTenant(e, orgId, isSuperAdmin));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to exams:", err);
+            callback([]);
+        });
     }
 
     async saveExam(exam: Exam) { return this.add(COLS.EXAMS, exam, exam.id); }
@@ -605,6 +654,202 @@ class DatabaseService {
             await deleteDoc(doc(db, COLS.INTERNSHIP_SUBMISSIONS, id));
         } catch (e) {
             console.error("Error delete internship submission", e);
+        }
+    }
+
+    // --- SUBSCRIPTIONS & PLANS ---
+    async getSubscriptions(): Promise<OrganizationSubscription[]> {
+        return this.getAll<OrganizationSubscription>(COLS.SUBSCRIPTIONS);
+    }
+
+    subscribeToSubscriptions(callback: (data: OrganizationSubscription[]) => void) {
+        const q = query(collection(db, COLS.SUBSCRIPTIONS));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as OrganizationSubscription));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to subscriptions:", err);
+            callback([]);
+        });
+    }
+
+    async saveSubscription(sub: OrganizationSubscription) {
+        return this.add(COLS.SUBSCRIPTIONS, sub, sub.id);
+    }
+
+    async updateSubscription(id: string, updates: Partial<OrganizationSubscription>) {
+        try {
+            await setDoc(doc(db, COLS.SUBSCRIPTIONS, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error updating subscription:", e);
+        }
+    }
+
+    // --- INVOICES ---
+    async getInvoices(): Promise<PlatformInvoice[]> {
+        return this.getAll<PlatformInvoice>(COLS.INVOICES);
+    }
+
+    subscribeToInvoices(callback: (data: PlatformInvoice[]) => void) {
+        const q = query(collection(db, COLS.INVOICES));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as PlatformInvoice));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to invoices:", err);
+            callback([]);
+        });
+    }
+
+    async saveInvoice(inv: PlatformInvoice) {
+        return this.add(COLS.INVOICES, inv, inv.id);
+    }
+
+    async updateInvoice(id: string, updates: Partial<PlatformInvoice>) {
+        try {
+            await setDoc(doc(db, COLS.INVOICES, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error updating invoice:", e);
+        }
+    }
+
+    // --- SECURITY INCIDENTS (SOC) ---
+    async getSecurityIncidents(): Promise<SecurityIncident[]> {
+        return this.getAll<SecurityIncident>(COLS.SECURITY_INCIDENTS);
+    }
+
+    subscribeToSecurityIncidents(callback: (data: SecurityIncident[]) => void) {
+        const q = query(collection(db, COLS.SECURITY_INCIDENTS));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as SecurityIncident));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to security incidents:", err);
+            callback([]);
+        });
+    }
+
+    async saveSecurityIncident(inc: SecurityIncident) {
+        return this.add(COLS.SECURITY_INCIDENTS, inc, inc.id);
+    }
+
+    async updateSecurityIncident(id: string, updates: Partial<SecurityIncident>) {
+        try {
+            await setDoc(doc(db, COLS.SECURITY_INCIDENTS, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error updating security incident:", e);
+        }
+    }
+
+    // --- EMERGENCY ACTIONS ---
+    async getEmergencyActions(): Promise<EmergencyActionLog[]> {
+        return this.getAll<EmergencyActionLog>(COLS.EMERGENCY_ACTIONS);
+    }
+
+    subscribeToEmergencyActions(callback: (data: EmergencyActionLog[]) => void) {
+        const q = query(collection(db, COLS.EMERGENCY_ACTIONS));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as EmergencyActionLog));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to emergency actions:", err);
+            callback([]);
+        });
+    }
+
+    async saveEmergencyAction(act: EmergencyActionLog) {
+        return this.add(COLS.EMERGENCY_ACTIONS, act, act.id);
+    }
+
+    // --- SUPPORT TICKETS ---
+    async getSupportTickets(): Promise<PlatformSupportTicket[]> {
+        return this.getAll<PlatformSupportTicket>(COLS.SUPPORT_TICKETS);
+    }
+
+    subscribeToSupportTickets(callback: (data: PlatformSupportTicket[]) => void) {
+        const q = query(collection(db, COLS.SUPPORT_TICKETS));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as PlatformSupportTicket));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to support tickets:", err);
+            callback([]);
+        });
+    }
+
+    async saveSupportTicket(ticket: PlatformSupportTicket) {
+        return this.add(COLS.SUPPORT_TICKETS, ticket, ticket.id);
+    }
+
+    async updateSupportTicket(id: string, updates: Partial<PlatformSupportTicket>) {
+        try {
+            await setDoc(doc(db, COLS.SUPPORT_TICKETS, id), updates, { merge: true });
+        } catch (e) {
+            console.error("Error updating support ticket:", e);
+        }
+    }
+
+    // --- SYSTEM CONFIG ---
+    async getSystemConfig(): Promise<GlobalSystemConfig | null> {
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.SYSTEM_CONFIG, 'global')));
+            if (snap.exists()) return snap.data() as GlobalSystemConfig;
+        } catch (e) {
+            console.error("Error get system config", e);
+        }
+        return null;
+    }
+
+    subscribeToSystemConfig(callback: (cfg: GlobalSystemConfig | null) => void) {
+        return onSnapshot(doc(db, COLS.SYSTEM_CONFIG, 'global'), (snap) => {
+            if (snap.exists()) {
+                callback(snap.data() as GlobalSystemConfig);
+            } else {
+                callback(null);
+            }
+        }, (err) => {
+            console.error("Error subscribing to system config:", err);
+            callback(null);
+        });
+    }
+
+    async saveSystemConfig(cfg: GlobalSystemConfig) {
+        try {
+            await setDoc(doc(db, COLS.SYSTEM_CONFIG, 'global'), cfg, { merge: true });
+        } catch (e) {
+            console.error("Error saving system config:", e);
+        }
+    }
+
+    // --- ORGANIZATION SETTINGS & WHITE-LABELING ---
+    async getOrgSettings(orgId: string): Promise<OrganizationSettings | null> {
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.SETTINGS, orgId)));
+            if (snap.exists()) return snap.data() as OrganizationSettings;
+        } catch (e) {
+            console.error("Error getting org settings:", e);
+        }
+        return null;
+    }
+
+    subscribeToOrgSettings(orgId: string, callback: (settings: OrganizationSettings | null) => void) {
+        return onSnapshot(doc(db, COLS.SETTINGS, orgId), (snap) => {
+            if (snap.exists()) {
+                callback(snap.data() as OrganizationSettings);
+            } else {
+                callback(null);
+            }
+        }, (err) => {
+            console.error("Error subscribing to settings:", err);
+            callback(null);
+        });
+    }
+
+    async saveOrgSettings(orgId: string, settings: Partial<OrganizationSettings>) {
+        try {
+            await setDoc(doc(db, COLS.SETTINGS, orgId), settings, { merge: true });
+        } catch (e) {
+            console.error("Error saving org settings:", e);
         }
     }
 }

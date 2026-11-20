@@ -100,23 +100,46 @@ export const PlatformAdminDashboard: React.FC = () => {
       setAuditLogs(logs);
     });
 
-    const loadAggregates = async () => {
-      try {
-        const exams = await db.getExams(undefined, true);
-        setTotalAssessments(exams.length);
-        const candidates = await db.getCandidates(undefined, true);
-        setTotalCandidates(candidates.length);
-      } catch (e) {
-        console.error(e);
-      }
-    };
+    const unsubExams = db.subscribeToExams((exams) => {
+      setTotalAssessments(exams.length);
+    }, undefined, true);
 
-    loadAggregates();
+    const unsubCandidates = db.subscribeToCandidates((candidates) => {
+      setTotalCandidates(candidates.length);
+    }, undefined, true);
+
+    const unsubSubs = db.subscribeToSubscriptions((subs) => {
+      if (subs && subs.length > 0) setSubscriptions(subs);
+    });
+
+    const unsubInvs = db.subscribeToInvoices((invs) => {
+      if (invs && invs.length > 0) setInvoices(invs);
+    });
+
+    const unsubIncs = db.subscribeToSecurityIncidents((incs) => {
+      if (incs && incs.length > 0) setIncidents(incs);
+    });
+
+    const unsubEmg = db.subscribeToEmergencyActions((acts) => {
+      if (acts && acts.length > 0) setEmergencyLogs(acts);
+    });
+
+    const unsubTicks = db.subscribeToSupportTickets((ticks) => {
+      if (ticks && ticks.length > 0) setTickets(ticks);
+    });
+
     refreshData();
 
     return () => {
       unsubOrgs();
       unsubLogs();
+      unsubExams();
+      unsubCandidates();
+      unsubSubs();
+      unsubInvs();
+      unsubIncs();
+      unsubEmg();
+      unsubTicks();
     };
   }, []);
 
