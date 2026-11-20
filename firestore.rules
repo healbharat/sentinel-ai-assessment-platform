@@ -141,5 +141,18 @@ service cloud.firestore {
     match /subscription_plans/{id} {
       allow read, write: if true;
     }
+
+    // Secure Exam Engine 4.0 Collections
+    match /exam_attempts/{id} {
+      allow read, write: if true;
+    }
+
+    match /exam_sessions/{id} {
+      allow read, write: if true;
+    }
+
+    match /exam_incidents/{id} {
+      allow read, write: if true;
+    }
   }
 }

@@ -158,6 +158,7 @@ export interface Question {
   // Scoring
   points: number;
   negativeMarks?: number;
+  codeSnippet?: string;
 }
 
 export interface Exam {
@@ -386,6 +387,8 @@ export interface RoundConfig {
     testCases: { input: string; output: string; hidden: boolean }[];
   }[];
 }
+
+export type ExamRound = RoundConfig;
 
 export interface AssessmentPipeline {
   id: string;
@@ -797,4 +800,137 @@ export interface GlobalSystemConfig {
     text: string;
     type: 'info' | 'warning' | 'critical';
   };
+}
+
+// =========================================================================
+// SENTINEL SECURE EXAM ENGINE 4.0 DATA MODELS
+// =========================================================================
+
+export interface ExamSessionLease {
+  id: string;
+  candidateId: string;
+  candidateEmail: string;
+  candidateName?: string;
+  examId: string;
+  attemptId: string;
+  organizationId: string;
+  sessionToken: string;
+  deviceId: string;
+  deviceInfo: {
+    browser: string;
+    os: string;
+    isMobile: boolean;
+    screenResolution: string;
+    cameraLabel?: string;
+    isBuiltInCamera?: boolean;
+  };
+  active: boolean;
+  leaseExpiresAt: string;
+  lastHeartbeat: string;
+  createdAt: string;
+}
+
+export interface ExamSecurityIncident {
+  incidentId: string;
+  attemptId: string;
+  candidateId: string;
+  candidateName?: string;
+  organizationId: string;
+  examId?: string;
+  type: 
+    | 'PHONE_DETECTED' 
+    | 'MULTIPLE_FACES' 
+    | 'FACE_MISSING' 
+    | 'TAB_SWITCH' 
+    | 'FULLSCREEN_EXIT' 
+    | 'COPY_PASTE' 
+    | 'CAMERA_DISCONNECTED' 
+    | 'CAMERA_SWITCHED' 
+    | 'AUDIO_SPIKE' 
+    | 'SESSION_CONCURRENT_BLOCKED' 
+    | 'WINDOW_BLUR'
+    | 'CAMERA_COVERED';
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  category?: 'DETERMINISTIC_POLICY' | 'AI_INFERRED_SUSPICION' | 'TECHNICAL_DISRUPTION';
+  message?: string;
+  confidence?: number;
+  timestamp: string;
+  warningAcknowledged?: boolean;
+  screenshotUrl?: string;
+  reviewed?: boolean;
+  reviewNotes?: string;
+  isFalsePositive?: boolean;
+  metadata?: Record<string, any>;
+}
+
+export interface CodingDraft {
+  code: string;
+  language: string;
+  lastSaved: string;
+  questionId?: string;
+  lastSavedAt?: string;
+  testResults?: {
+    passed: number;
+    total: number;
+    logs: string[];
+  };
+}
+
+export interface ExamAttemptState {
+  attemptId: string;
+  candidateId: string;
+  candidateName: string;
+  candidateEmail: string;
+  examId: string;
+  examTitle: string;
+  organizationId: string;
+  token: string;
+  status: 'NOT_STARTED' | 'SYSTEM_CHECK' | 'IN_PROGRESS' | 'PAUSED' | 'SUBMITTED' | 'TERMINATED';
+  currentRoundIndex: number;
+  currentQuestionIndex: number;
+  answers: Record<string, any>; // questionId -> answer (option index, boolean, or text)
+  codingDrafts: Record<string, CodingDraft>; // questionId -> CodingDraft
+  flaggedQuestions: string[];
+  visitedQuestions: string[];
+  startedAt: string;
+  deadlineAt: string;
+  roundDeadlines?: Record<string, string>;
+  timeRemainingSeconds: number;
+  pausePeriods?: Array<{ pausedAt: string; resumedAt?: string; reason: string }>;
+  cheatScore: number;
+  incidents: ExamSecurityIncident[];
+  version: number; // Monotonically increasing mutation counter to prevent race conditions
+  lastSaveAt: string;
+  submissionReferenceId?: string;
+  submittedAt?: string;
+}
+
+export type ReadinessCheckStatus = 'PASS' | 'WARNING' | 'FAILED' | 'NOT_SUPPORTED' | 'PENDING';
+export type AutoSaveStatus = 'SAVED' | 'SAVING' | 'OFFLINE_SAVED' | 'SYNCING' | 'ERROR';
+
+export interface ExamReadinessResult {
+  supportedBrowser: ReadinessCheckStatus;
+  camera: ReadinessCheckStatus;
+  mic: ReadinessCheckStatus;
+  cameraPreview: ReadinessCheckStatus;
+  singlePersonFace: ReadinessCheckStatus;
+  network: ReadinessCheckStatus;
+  fullscreen: ReadinessCheckStatus;
+  examCompatibility: ReadinessCheckStatus;
+  selectedCameraLabel?: string;
+  isLikelyBuiltIn?: boolean;
+  overallReady: boolean;
+  diagnostics?: Record<string, string>;
+}
+
+export interface ExamIntegrityRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  category: 'DETERMINISTIC_POLICY' | 'AI_INFERRED_SUSPICION' | 'TECHNICAL_DISRUPTION';
+  warningMessage: string;
+  minDurationSeconds: number;
+  confidenceThreshold: number;
+  requiresProctorReview: boolean;
 }

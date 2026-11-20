@@ -1060,6 +1060,187 @@ app.post('/api/admin/billing/webhook', (req, res) => {
     });
 });
 
+// =========================================================================
+// SENTINEL SECURE EXAM ENGINE 4.0 BACKEND ENDPOINTS
+// =========================================================================
+
+// In-Memory Active Session Lease Registry
+const activeSessionLeases = new Map();
+const activeAttemptCheckpoints = new Map();
+
+/**
+ * Claim an exclusive session lease for candidate exam attempt
+ */
+app.post('/api/exam/session/claim', (req, res) => {
+    const { attemptId, candidateId, examId, organizationId, deviceId, deviceInfo } = req.body || {};
+
+    if (!attemptId || !candidateId || !examId || !deviceId) {
+        return res.status(400).json({ success: false, error: 'Missing mandatory session parameters.' });
+    }
+
+    const sessionId = `sess_${attemptId}`;
+    const now = Date.now();
+    const existing = activeSessionLeases.get(sessionId);
+
+    if (existing && existing.active) {
+        const expiresAt = new Date(existing.leaseExpiresAt).getTime();
+        // If lease is unexpired and belongs to a different device, reject concurrent access
+        if (expiresAt > now && existing.deviceId !== deviceId) {
+            return res.status(409).json({
+                success: false,
+                code: 'ACTIVE_SESSION_EXISTS',
+                error: 'An exam session is already active on another device or window.',
+                existingDevice: existing.deviceInfo?.browser || 'Other Device',
+                lastHeartbeat: existing.lastHeartbeat
+            });
+        }
+    }
+
+    const sessionToken = `stok_${crypto.randomBytes(16).toString('hex')}`;
+    const lease = {
+        sessionId,
+        attemptId,
+        candidateId,
+        examId,
+        organizationId: organizationId || 'org_heal_bharat',
+        deviceId,
+        deviceInfo: deviceInfo || { browser: 'Client Browser' },
+        sessionToken,
+        active: true,
+        createdAt: existing?.createdAt || new Date(now).toISOString(),
+        lastHeartbeat: new Date(now).toISOString(),
+        leaseExpiresAt: new Date(now + 45000).toISOString() // 45-second lease window
+    };
+
+    activeSessionLeases.set(sessionId, lease);
+
+    res.json({
+        success: true,
+        sessionToken,
+        sessionId,
+        leaseExpiresAt: lease.leaseExpiresAt
+    });
+});
+
+/**
+ * Heartbeat to maintain exclusive session lease
+ */
+app.post('/api/exam/session/heartbeat', (req, res) => {
+    const { sessionId, sessionToken } = req.body || {};
+    if (!sessionId || !sessionToken) {
+        return res.status(400).json({ success: false, error: 'Session parameters required.' });
+    }
+
+    const lease = activeSessionLeases.get(sessionId);
+    if (!lease || !lease.active || lease.sessionToken !== sessionToken) {
+        return res.status(401).json({ success: false, error: 'Invalid or revoked session lease.' });
+    }
+
+    const now = Date.now();
+    lease.lastHeartbeat = new Date(now).toISOString();
+    lease.leaseExpiresAt = new Date(now + 45000).toISOString();
+
+    res.json({
+        success: true,
+        renewedUntil: lease.leaseExpiresAt
+    });
+});
+
+/**
+ * Authorize recovery from another device / browser restart
+ */
+app.post('/api/exam/session/recover', (req, res) => {
+    const { attemptId, candidateId, examId, deviceId, deviceInfo } = req.body || {};
+    if (!attemptId || !candidateId || !deviceId) {
+        return res.status(400).json({ success: false, error: 'Recovery parameters required.' });
+    }
+
+    const sessionId = `sess_${attemptId}`;
+    const now = Date.now();
+
+    // Invalidate old lease
+    activeSessionLeases.delete(sessionId);
+
+    // Re-issue fresh lease
+    const sessionToken = `stok_${crypto.randomBytes(16).toString('hex')}`;
+    const newLease = {
+        sessionId,
+        attemptId,
+        candidateId,
+        examId,
+        deviceId,
+        deviceInfo: deviceInfo || { browser: 'Recovered Browser' },
+        sessionToken,
+        active: true,
+        createdAt: new Date(now).toISOString(),
+        lastHeartbeat: new Date(now).toISOString(),
+        leaseExpiresAt: new Date(now + 45000).toISOString()
+    };
+    activeSessionLeases.set(sessionId, newLease);
+
+    res.json({
+        success: true,
+        recovered: true,
+        sessionToken,
+        sessionId,
+        leaseExpiresAt: newLease.leaseExpiresAt
+    });
+});
+
+/**
+ * Release session lease cleanly on finish
+ */
+app.post('/api/exam/session/release', (req, res) => {
+    const { sessionId } = req.body || {};
+    if (sessionId) {
+        activeSessionLeases.delete(sessionId);
+    }
+    res.json({ success: true, released: true });
+});
+
+/**
+ * Continuous attempt auto-save checkpoint
+ */
+app.post('/api/exam/attempt/autosave', (req, res) => {
+    const { attemptId, version, answers, codingDrafts, flaggedQuestions, visitedQuestions, currentRoundIndex, currentQuestionIndex } = req.body || {};
+
+    if (!attemptId) {
+        return res.status(400).json({ success: false, error: 'Attempt ID required.' });
+    }
+
+    const existing = activeAttemptCheckpoints.get(attemptId) || { version: 0 };
+    // Protect against out-of-order race conditions
+    if (version && version < existing.version) {
+        return res.json({
+            success: true,
+            acknowledged: false,
+            message: 'Stale mutation ignored; newer checkpoint already stored.',
+            serverVersion: existing.version
+        });
+    }
+
+    const checkpoint = {
+        attemptId,
+        version: version || existing.version + 1,
+        answers: answers || existing.answers || {},
+        codingDrafts: codingDrafts || existing.codingDrafts || {},
+        flaggedQuestions: flaggedQuestions || existing.flaggedQuestions || [],
+        visitedQuestions: visitedQuestions || existing.visitedQuestions || [],
+        currentRoundIndex: currentRoundIndex ?? existing.currentRoundIndex ?? 0,
+        currentQuestionIndex: currentQuestionIndex ?? existing.currentQuestionIndex ?? 0,
+        serverSavedAt: new Date().toISOString()
+    };
+
+    activeAttemptCheckpoints.set(attemptId, checkpoint);
+
+    res.json({
+        success: true,
+        acknowledged: true,
+        version: checkpoint.version,
+        serverSavedAt: checkpoint.serverSavedAt
+    });
+});
+
 export { generateStructuredCurriculumQuestions, callGeminiApi };
 
 // Only listen if run directly

@@ -8,7 +8,8 @@ import {
     Question, QuestionType, AuditLog, Organization, OrganizationStatus, OrganizationPlan,
     Review, InterviewSession, InterviewAccess, SelectedStudent, TaskSubmission, InternshipSubmission,
     OrganizationSubscription, PlatformInvoice, SecurityIncident, EmergencyActionLog, PlatformSupportTicket,
-    GlobalSystemConfig, PlatformUpdateRelease, SubscriptionPlanDef, OrganizationSettings
+    GlobalSystemConfig, PlatformUpdateRelease, SubscriptionPlanDef, OrganizationSettings,
+    ExamAttemptState, ExamSessionLease, ExamSecurityIncident
 } from '../types';
 import { FULL_QUESTION_BANK } from '../data/mockQuestions';
 import { 
@@ -42,7 +43,10 @@ const COLS = {
     SYSTEM_CONFIG: 'system_config',
     PLATFORM_RELEASES: 'platform_releases',
     SUBSCRIPTION_PLANS: 'subscription_plans',
-    SETTINGS: 'settings'
+    SETTINGS: 'settings',
+    EXAM_ATTEMPTS: 'exam_attempts',
+    EXAM_SESSIONS: 'exam_sessions',
+    EXAM_INCIDENTS: 'exam_incidents'
 };
 
 const SEED_QUESTIONS: Question[] = [
@@ -851,6 +855,143 @@ class DatabaseService {
         } catch (e) {
             console.error("Error saving org settings:", e);
         }
+    }
+
+    // --- SECURE EXAM ENGINE 4.0: ATTEMPTS & RECOVERY ---
+    async getExamAttempt(attemptId: string): Promise<ExamAttemptState | null> {
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.EXAM_ATTEMPTS, attemptId)));
+            if (snap.exists()) return { attemptId: snap.id, ...snap.data() } as unknown as ExamAttemptState;
+        } catch (e) {
+            console.error("Error getting exam attempt:", e);
+        }
+        return null;
+    }
+
+    async findActiveAttempt(candidateId: string, examId: string): Promise<ExamAttemptState | null> {
+        try {
+            const q = query(
+                collection(db, COLS.EXAM_ATTEMPTS),
+                where('candidateId', '==', candidateId),
+                where('examId', '==', examId)
+            );
+            const snap = await getDocs(q);
+            if (!snap.empty) {
+                // Find incomplete attempt
+                const docs = snap.docs.map(d => ({ attemptId: d.id, ...d.data() } as unknown as ExamAttemptState));
+                const active = docs.find(a => a.status === 'IN_PROGRESS' || a.status === 'SYSTEM_CHECK' || a.status === 'PAUSED');
+                return active || docs[0] || null;
+            }
+        } catch (e) {
+            console.error("Error finding active attempt:", e);
+        }
+        return null;
+    }
+
+    async saveExamAttempt(attempt: ExamAttemptState): Promise<void> {
+        try {
+            await setDoc(doc(db, COLS.EXAM_ATTEMPTS, attempt.attemptId), attempt, { merge: true });
+        } catch (e) {
+            console.error("Error saving exam attempt:", e);
+            throw e;
+        }
+    }
+
+    async updateExamAttempt(attemptId: string, updates: Partial<ExamAttemptState>): Promise<void> {
+        try {
+            await setDoc(doc(db, COLS.EXAM_ATTEMPTS, attemptId), updates, { merge: true });
+        } catch (e) {
+            console.error("Error updating exam attempt:", e);
+            throw e;
+        }
+    }
+
+    subscribeToExamAttempt(attemptId: string, callback: (attempt: ExamAttemptState | null) => void) {
+        return onSnapshot(doc(db, COLS.EXAM_ATTEMPTS, attemptId), (snap) => {
+            if (snap.exists()) {
+                callback({ attemptId: snap.id, ...snap.data() } as unknown as ExamAttemptState);
+            } else {
+                callback(null);
+            }
+        }, (err) => {
+            console.error("Error subscribing to exam attempt:", err);
+            callback(null);
+        });
+    }
+
+    subscribeToLiveExamAttempts(callback: (attempts: ExamAttemptState[]) => void, orgId?: string) {
+        const q = query(collection(db, COLS.EXAM_ATTEMPTS));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs
+                .map(d => ({ attemptId: d.id, ...d.data() } as unknown as ExamAttemptState))
+                .filter(item => belongsToTenant(item, orgId, !orgId));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to live exam attempts:", err);
+            callback([]);
+        });
+    }
+
+    // --- ONE CANDIDATE, ONE SESSION LEASE ---
+    async getSessionLease(sessionId: string): Promise<ExamSessionLease | null> {
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.EXAM_SESSIONS, sessionId)));
+            if (snap.exists()) return { id: snap.id, ...snap.data() } as unknown as ExamSessionLease;
+        } catch (e) {
+            console.error("Error getting session lease:", e);
+        }
+        return null;
+    }
+
+    async claimSessionLease(lease: ExamSessionLease): Promise<void> {
+        try {
+            await setDoc(doc(db, COLS.EXAM_SESSIONS, lease.id), lease, { merge: true });
+        } catch (e) {
+            console.error("Error claiming session lease:", e);
+            throw e;
+        }
+    }
+
+    async releaseSessionLease(sessionId: string): Promise<void> {
+        try {
+            await setDoc(doc(db, COLS.EXAM_SESSIONS, sessionId), { active: false, releasedAt: new Date().toISOString() }, { merge: true });
+        } catch (e) {
+            console.error("Error releasing session lease:", e);
+        }
+    }
+
+    async heartbeatSessionLease(sessionId: string): Promise<void> {
+        try {
+            const now = new Date();
+            const expires = new Date(now.getTime() + 45000); // 45 second rolling lease window
+            await setDoc(doc(db, COLS.EXAM_SESSIONS, sessionId), {
+                lastHeartbeat: now.toISOString(),
+                leaseExpiresAt: expires.toISOString(),
+                active: true
+            }, { merge: true });
+        } catch (e) {
+            console.error("Error sending session heartbeat:", e);
+        }
+    }
+
+    // --- PROCTORING INCIDENTS & EVIDENCE ---
+    async saveExamIncident(incident: ExamSecurityIncident): Promise<void> {
+        try {
+            await setDoc(doc(db, COLS.EXAM_INCIDENTS, incident.incidentId), incident, { merge: true });
+        } catch (e) {
+            console.error("Error saving exam incident:", e);
+        }
+    }
+
+    subscribeToExamIncidents(attemptId: string, callback: (incidents: ExamSecurityIncident[]) => void) {
+        const q = query(collection(db, COLS.EXAM_INCIDENTS), where('attemptId', '==', attemptId));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ incidentId: d.id, ...d.data() } as unknown as ExamSecurityIncident));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to incidents:", err);
+            callback([]);
+        });
     }
 }
 

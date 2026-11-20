@@ -1,66 +1,130 @@
+// ProctorCam.tsx
+// Real-time AI Vision Proctoring, Built-in Camera Verification & Frame Analysis
+// Sentinel Secure Exam Engine 4.0
+
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, AlertTriangle, Eye, UserX } from 'lucide-react';
+import { Camera, AlertTriangle, Eye, ShieldCheck, Smartphone, EyeOff, Users, Laptop } from 'lucide-react';
+import { visionGuardService, CameraDeviceInfo } from '../services/visionGuardService';
+import { ExamSecurityIncident } from '../types';
 
 interface ProctorCamProps {
   isActive: boolean;
   cheatScore: number;
+  onIncident?: (incident: Omit<ExamSecurityIncident, 'incidentId' | 'attemptId' | 'candidateId' | 'organizationId' | 'timestamp'> & { message: string }) => void;
+  onCameraReady?: (info: CameraDeviceInfo) => void;
 }
 
-export const ProctorCam: React.FC<ProctorCamProps> = ({ isActive, cheatScore }) => {
+export const ProctorCam: React.FC<ProctorCamProps> = ({ 
+  isActive, 
+  cheatScore, 
+  onIncident,
+  onCameraReady 
+}) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [streamError, setStreamError] = useState(false);
-  const [status, setStatus] = useState<string>("Analyzing environment...");
+  const [cameraInfo, setCameraInfo] = useState<CameraDeviceInfo | null>(null);
+  const [liveStatus, setLiveStatus] = useState<string>("Initializing VisionGuard...");
+  const [phoneAlert, setPhoneAlert] = useState(false);
+  const [facePresent, setFacePresent] = useState(true);
 
+  // Initialize Camera Stream with Built-in Camera Policy
   useEffect(() => {
+    let stream: MediaStream | null = null;
+    let isMounted = true;
+
     if (isActive) {
-      const startVideo = async () => {
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-          }
-        } catch (err) {
-          console.error("Camera access denied", err);
-          setStreamError(true);
+      visionGuardService.getOptimizedMediaStream().then(({ stream: mediaStream, cameraInfo: info }) => {
+        if (!isMounted) {
+          mediaStream.getTracks().forEach(t => t.stop());
+          return;
         }
-      };
-      startVideo();
+
+        stream = mediaStream;
+        if (info) {
+          setCameraInfo(info);
+          if (onCameraReady) onCameraReady(info);
+        }
+
+        if (videoRef.current) {
+          videoRef.current.srcObject = mediaStream;
+        }
+
+        // Monitor camera track disconnection
+        const videoTrack = mediaStream.getVideoTracks()[0];
+        if (videoTrack) {
+          videoTrack.onended = () => {
+            setStreamError(true);
+            if (onIncident) {
+              onIncident({
+                type: 'CAMERA_DISCONNECTED',
+                severity: 'HIGH',
+                category: 'DETERMINISTIC_POLICY',
+                message: 'Webcam feed was disconnected. Please reconnect your camera immediately.'
+              });
+            }
+          };
+        }
+      }).catch(err => {
+        console.error('[ProctorCam] Camera access failed:', err);
+        if (isMounted) setStreamError(true);
+      });
     }
+
     return () => {
-      // Cleanup tracks
-      if (videoRef.current && videoRef.current.srcObject) {
-        const tracks = (videoRef.current.srcObject as MediaStream).getTracks();
-        tracks.forEach(track => track.stop());
+      isMounted = false;
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
       }
     };
   }, [isActive]);
 
-  // Simulate AI Status Updates
+  // Real-Time Frame Processing Loop (Runs every 800ms)
   useEffect(() => {
-    const statuses = [
-      "Tracking eye movement...",
-      "Verifying background...",
-      "Audio analysis active...",
-      "Face detection stable..."
-    ];
+    if (!isActive || streamError) return;
+
     const interval = setInterval(() => {
-      setStatus(statuses[Math.floor(Math.random() * statuses.length)]);
-    }, 4000);
+      if (videoRef.current && videoRef.current.readyState >= 2) {
+        const result = visionGuardService.analyzeFrame(videoRef.current);
+
+        setFacePresent(result.facePresent);
+        setPhoneAlert(result.phoneDetected);
+
+        // Update real status indicator
+        if (result.phoneDetected) {
+          setLiveStatus("WARNING: Phone in Frame");
+        } else if (!result.facePresent) {
+          setLiveStatus("Face Not Visible");
+        } else if (result.multipleFaces) {
+          setLiveStatus("Multiple People Detected");
+        } else if (result.cameraCovered) {
+          setLiveStatus("Camera Lens Covered");
+        } else {
+          setLiveStatus("VisionGuard Verified");
+        }
+
+        // Trigger real incident alert if detected
+        if (result.alert && onIncident) {
+          onIncident(result.alert);
+        }
+      }
+    }, 800);
+
     return () => clearInterval(interval);
-  }, []);
+  }, [isActive, streamError, onIncident]);
 
   const getBorderColor = () => {
-    if (cheatScore > 70) return 'border-red-600';
-    if (cheatScore > 30) return 'border-yellow-500';
-    return 'border-green-500';
+    if (phoneAlert || cheatScore > 60) return 'border-red-500';
+    if (!facePresent || cheatScore > 30) return 'border-amber-500';
+    return 'border-emerald-500';
   };
 
   return (
-    <div className={`relative w-48 h-36 bg-black rounded-lg overflow-hidden border-4 shadow-lg ${getBorderColor()}`}>
+    <div className={`relative w-48 h-36 bg-slate-900 rounded-xl overflow-hidden border-2 shadow-md transition-colors ${getBorderColor()}`}>
       {streamError ? (
-        <div className="flex flex-col items-center justify-center h-full text-white bg-gray-900">
-          <Camera className="w-8 h-8 mb-2 text-red-500" />
-          <span className="text-xs text-center px-2">Camera Blocked</span>
+        <div className="flex flex-col items-center justify-center h-full text-white bg-slate-950 p-2 text-center">
+          <Camera className="w-6 h-6 mb-1 text-red-500" />
+          <span className="text-[11px] font-bold text-red-400">Camera Disconnected</span>
+          <span className="text-[9px] text-slate-400 mt-0.5">Please reconnect video source</span>
         </div>
       ) : (
         <>
@@ -71,24 +135,41 @@ export const ProctorCam: React.FC<ProctorCamProps> = ({ isActive, cheatScore }) 
             playsInline 
             className="w-full h-full object-cover transform scale-x-[-1]" 
           />
-          {/* AI Overlay HUD */}
-          <div className="absolute top-2 left-2 flex flex-col gap-1">
-             <div className="flex items-center gap-1 bg-black/50 px-1.5 py-0.5 rounded text-[10px] text-green-400">
-                <Eye size={10} />
-                <span>Tracking</span>
-             </div>
+
+          {/* Top Status Badges */}
+          <div className="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between pointer-events-none">
+            <div className="flex items-center gap-1 bg-slate-900/80 backdrop-blur-xs px-1.5 py-0.5 rounded text-[9px] text-emerald-400 font-medium">
+              <Eye className="w-3 h-3 text-emerald-400" />
+              <span>VisionGuard 4.0</span>
+            </div>
+
+            {cameraInfo?.isLikelyBuiltIn && (
+              <div className="flex items-center gap-1 bg-blue-900/80 backdrop-blur-xs px-1.5 py-0.5 rounded text-[9px] text-blue-200 font-medium" title="Verified Integrated Camera">
+                <Laptop className="w-3 h-3 text-blue-300" />
+                <span>Built-in</span>
+              </div>
+            )}
           </div>
 
-          <div className="absolute bottom-0 left-0 right-0 bg-black/70 p-1">
-             <div className="flex justify-between items-center">
-               <span className="text-[9px] text-gray-300 truncate">{status}</span>
-               {cheatScore > 50 && <AlertTriangle size={12} className="text-red-500 animate-pulse" />}
-             </div>
+          {/* Bottom Live Diagnostic Bar */}
+          <div className="absolute bottom-0 left-0 right-0 bg-slate-950/85 backdrop-blur-xs px-2 py-1 flex items-center justify-between text-[9px]">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                phoneAlert ? 'bg-red-500 animate-ping' : 
+                !facePresent ? 'bg-amber-400' : 'bg-emerald-400'
+              }`} />
+              <span className={`truncate font-semibold ${
+                phoneAlert ? 'text-red-300' : 
+                !facePresent ? 'text-amber-300' : 'text-slate-300'
+              }`}>
+                {liveStatus}
+              </span>
+            </div>
+
+            {phoneAlert && (
+              <Smartphone className="w-3.5 h-3.5 text-red-400 animate-bounce shrink-0" />
+            )}
           </div>
-          
-          {/* Facial Mesh Simulation (CSS) */}
-          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-16 h-20 border border-blue-500/30 rounded-full pointer-events-none opacity-50"></div>
-          <div className="absolute top-[45%] left-1/2 transform -translate-x-1/2 w-24 h-0.5 bg-blue-500/20 pointer-events-none"></div>
         </>
       )}
     </div>
