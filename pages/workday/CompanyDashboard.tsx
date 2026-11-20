@@ -420,7 +420,7 @@ export const CompanyDashboard: React.FC = () => {
                                                             />
                                                         </div>
                                                         <div className="w-9 h-9 bg-slate-100 rounded-lg flex items-center justify-center font-bold text-slate-700 text-xs">
-                                                            {app.name.charAt(0)}
+                                                            {(app.name || (app as any).candidateName || 'A').charAt(0)}
                                                         </div>
                                                         <div>
                                                             <div className="flex items-center gap-2">

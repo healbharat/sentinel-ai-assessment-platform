@@ -185,12 +185,12 @@ export const CandidateDetailPage: React.FC = () => {
                         </button>
 
                         <div className="w-11 h-11 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-base shadow-xs">
-                            {candidate.name.charAt(0).toUpperCase()}
+                            {(candidate.name || candidate.email || 'C').charAt(0).toUpperCase()}
                         </div>
 
                         <div>
                             <div className="flex items-center gap-2.5">
-                                <h1 className="text-lg font-bold text-slate-900">{candidate.name}</h1>
+                                <h1 className="text-lg font-bold text-slate-900">{candidate.name || candidate.email || 'Candidate'}</h1>
                                 <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                                     candidate.status === 'COMPLETED' || candidate.status === 'Completed'
                                         ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'

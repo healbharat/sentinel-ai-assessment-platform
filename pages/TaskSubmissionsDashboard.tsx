@@ -100,10 +100,10 @@ export const TaskSubmissionsDashboard: React.FC = () => {
                             <div className="flex items-start justify-between">
                                 <div className="flex items-center gap-3">
                                     <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold text-xs">
-                                        {sub.name.charAt(0)}
+                                        {(sub.name || 'S').charAt(0)}
                                     </div>
                                     <div>
-                                        <h3 className="font-bold text-slate-900 text-sm leading-tight">{sub.name}</h3>
+                                        <h3 className="font-bold text-slate-900 text-sm leading-tight">{sub.name || 'Submission'}</h3>
                                         <span className="text-[11px] text-slate-400">
                                             Submitted on {new Date(sub.submittedAt).toLocaleDateString()}
                                         </span>

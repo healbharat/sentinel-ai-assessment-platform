@@ -169,9 +169,9 @@ export const AdminPanel: React.FC = () => {
                                         <tr key={c.companyId} className="hover:bg-slate-50/60 transition-colors">
                                             <td className="px-6 py-4 font-semibold text-slate-900 flex items-center gap-2">
                                                 <div className="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center font-bold text-xs">
-                                                    {c.name.charAt(0)}
+                                                    {(c.name || 'C').charAt(0)}
                                                 </div>
-                                                <span>{c.name}</span>
+                                                <span>{c.name || 'Candidate'}</span>
                                             </td>
                                             <td className="px-6 py-4 text-slate-600">{c.email}</td>
                                             <td className="px-6 py-4">

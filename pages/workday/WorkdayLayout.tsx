@@ -101,7 +101,7 @@ export const WorkdayLayout: React.FC = () => {
                                         <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{profile.role}</span>
                                     </div>
                                     <div className="w-8 h-8 bg-blue-50 border border-blue-200 rounded-full flex items-center justify-center text-blue-700 font-bold text-xs">
-                                        {profile.name.charAt(0)}
+                                        {(profile.name || 'U').charAt(0)}
                                     </div>
                                     <button 
                                         onClick={handleLogout} 

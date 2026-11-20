@@ -178,9 +178,9 @@ export const CandidatesPage: React.FC = () => {
             // Search Query
             if (searchQuery.trim()) {
                 const q = searchQuery.toLowerCase();
-                const matchesName = c.name.toLowerCase().includes(q);
-                const matchesEmail = c.email.toLowerCase().includes(q);
-                const matchesId = c.id.toLowerCase().includes(q);
+                const matchesName = (c.name || '').toLowerCase().includes(q);
+                const matchesEmail = (c.email || '').toLowerCase().includes(q);
+                const matchesId = (c.id || '').toLowerCase().includes(q);
                 const matchesExam = (c.assignedExamTitle || '').toLowerCase().includes(q);
                 if (!matchesName && !matchesEmail && !matchesId && !matchesExam) return false;
             }
@@ -212,7 +212,7 @@ export const CandidatesPage: React.FC = () => {
                 return new Date(a.invitedAt || a.lastActivityAt || 0).getTime() - new Date(b.invitedAt || b.lastActivityAt || 0).getTime();
             }
             if (sortBy === 'name') {
-                return a.name.localeCompare(b.name);
+                return (a.name || '').localeCompare(b.name || '');
             }
             if (sortBy === 'score') {
                 return (b.score || 0) - (a.score || 0);
@@ -405,7 +405,7 @@ export const CandidatesPage: React.FC = () => {
         let csv = 'Candidate ID,Name,Email,Phone,Assigned Assessment,Status,Screening Status,Score,Invited Date,Last Activity\n';
         filteredCandidates.forEach(c => {
             const scoreStr = c.score !== undefined ? `${c.score}%` : 'N/A';
-            csv += `"${c.id}","${c.name}","${c.email}","${c.phone || ''}","${c.assignedExamTitle || c.assignedExamId || ''}","${c.status}","${c.screeningStatus || 'PENDING'}","${scoreStr}","${c.invitedAt || ''}","${c.lastActivityAt || ''}"\n`;
+            csv += `"${c.id}","${c.name || ''}","${c.email || ''}","${c.phone || ''}","${c.assignedExamTitle || c.assignedExamId || ''}","${c.status}","${c.screeningStatus || 'PENDING'}","${scoreStr}","${c.invitedAt || ''}","${c.lastActivityAt || ''}"\n`;
         });
 
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -675,14 +675,14 @@ export const CandidatesPage: React.FC = () => {
                                                 <td className="px-5 py-3.5">
                                                     <div className="flex items-center gap-2.5">
                                                         <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0">
-                                                            {c.name.charAt(0).toUpperCase()}
+                                                            {(c.name || c.email || 'C').charAt(0).toUpperCase()}
                                                         </div>
                                                         <div>
                                                             <Link 
                                                                 to={`/candidates/${c.id}`} 
                                                                 className="font-bold text-slate-900 hover:text-blue-600 hover:underline block"
                                                             >
-                                                                {c.name}
+                                                                {c.name || c.email || 'Candidate'}
                                                             </Link>
                                                             <span className="font-mono text-[10px] text-slate-400">
                                                                 {c.id}

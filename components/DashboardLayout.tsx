@@ -143,7 +143,7 @@ export const DashboardLayout: React.FC = () => {
             <div className="p-3 mx-3 my-3 bg-slate-50 rounded-xl border border-slate-200/80">
                 <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs flex-shrink-0">
-                        {orgDisplayName.charAt(0)}
+                        {(orgDisplayName || 'S').charAt(0)}
                     </div>
                     <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold text-slate-900 truncate leading-tight">

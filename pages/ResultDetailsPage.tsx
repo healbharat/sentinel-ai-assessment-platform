@@ -94,10 +94,10 @@ export const ResultDetailsPage: React.FC = () => {
                     <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50/50">
                         <div className="flex items-center gap-4">
                             <div className="w-12 h-12 bg-blue-100 text-blue-700 rounded-xl flex items-center justify-center font-bold text-lg">
-                                {result.candidateName.charAt(0)}
+                                {(result.candidateName || result.candidateEmail || 'C').charAt(0)}
                             </div>
                             <div>
-                                <h1 className="text-xl font-bold text-slate-900">{result.candidateName}</h1>
+                                <h1 className="text-xl font-bold text-slate-900">{result.candidateName || result.candidateEmail || 'Candidate'}</h1>
                                 <p className="text-xs text-slate-500 mt-0.5">
                                     {result.department || 'General'} • Candidate ID: {result.candidateId || 'N/A'} • {new Date(result.completedAt || Date.now()).toLocaleDateString()}
                                 </p>

@@ -199,7 +199,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <div key={org.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-bold shrink-0">
-                    {org.name.charAt(0)}
+                    {(org.name || 'O').charAt(0)}
                   </div>
                   <div className="min-w-0">
                     <span className="font-bold text-slate-900 block truncate">{org.name}</span>

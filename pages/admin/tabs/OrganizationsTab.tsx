@@ -230,7 +230,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0 border border-blue-100">
-                            {org.name.charAt(0)}
+                            {(org.name || 'O').charAt(0)}
                           </div>
                           <div className="min-w-0">
                             <span className="font-bold text-slate-900 block truncate">{org.name}</span>
@@ -346,7 +346,7 @@ export const OrganizationsTab: React.FC<OrganizationsTabProps> = ({
             <div className="p-5 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-base">
-                  {dossierOrg.name.charAt(0)}
+                  {(dossierOrg.name || 'O').charAt(0)}
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">{dossierOrg.name}</h3>

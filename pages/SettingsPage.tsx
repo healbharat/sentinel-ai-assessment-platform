@@ -508,7 +508,7 @@ export const SettingsPage: React.FC = () => {
                     />
                   ) : (
                     <div className="w-12 h-12 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-base shadow-xs">
-                      {orgName.charAt(0) || 'S'}
+                      {(orgName || 'S').charAt(0)}
                     </div>
                   )}
 
@@ -550,9 +550,9 @@ export const SettingsPage: React.FC = () => {
                   <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                     <div className="flex items-center gap-2">
                       <div className="w-5 h-5 rounded bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">
-                        {orgName.charAt(0)}
+                        {(orgName || 'S').charAt(0)}
                       </div>
-                      <span className="font-bold text-slate-900 text-[11px]">{orgName}</span>
+                      <span className="font-bold text-slate-900 text-[11px]">{orgName || 'Sentinel AI'}</span>
                     </div>
                     <span className="text-[9px] text-slate-400 uppercase font-semibold">Assessment Invite</span>
                   </div>
@@ -753,7 +753,7 @@ export const SettingsPage: React.FC = () => {
                       <img src={logoUrl} alt="Logo" className="w-5 h-5 rounded object-contain bg-white/20 p-0.5" />
                     ) : (
                       <div className="w-5 h-5 rounded bg-white/20 flex items-center justify-center font-bold text-[10px]">
-                        {orgName.charAt(0)}
+                        {(orgName || 'S').charAt(0)}
                       </div>
                     )}
                     <span className="font-bold text-xs truncate max-w-[130px]">{orgName}</span>
