@@ -175,6 +175,19 @@ export const DocumentVerificationPage: React.FC = () => {
                     </div>
 
                     <form onSubmit={handleSubmit} className="space-y-6">
+                        {/* Rejection Feedback if applicable */}
+                        {student.status === 'REJECTED_DOCS' && (
+                            <div className="bg-red-50 border border-red-200 p-4 rounded-xl flex gap-3 text-red-900 text-xs">
+                                <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+                                <div>
+                                    <p className="font-bold text-red-800">Action Required: Document Resubmission Requested</p>
+                                    <p className="text-red-700 mt-1 leading-relaxed">
+                                        {student.rejectionReason || "Your previously submitted documents did not meet verification criteria. Please upload clear, updated copies."}
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Requirements Banner */}
                         <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl flex gap-3 text-amber-900 text-xs">
                             <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />

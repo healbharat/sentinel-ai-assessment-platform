@@ -481,13 +481,21 @@ export interface SelectedStudent {
   name: string;
   email: string;
   phone?: string;
+  department?: string;
+  roleApplied?: string;
   interviewSessionId?: string; // Reference, but not dependent for existence
   selectedAt: string;
   status: 'PENDING_DOCS' | 'DOCS_UPLOADED' | 'VERIFIED' | 'REJECTED_DOCS';
+  rejectionReason?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
+  reviewerNotes?: string;
   documents: {
     aadharUrl?: string;
     marksheetUrl?: string;
     passportPhotoUrl?: string;
+    resumeUrl?: string;
+    panUrl?: string;
   };
   organizationId?: string; // Multi-tenant isolation
 }
