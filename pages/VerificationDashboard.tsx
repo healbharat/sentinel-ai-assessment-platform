@@ -372,7 +372,7 @@ export const VerificationDashboard: React.FC = () => {
             {/* Split Screen Master-Detail Workspace */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col md:flex-row min-h-[660px]">
                 {/* Left Candidate Navigation Roster */}
-                <div className="w-full md:w-88 border-r border-slate-200 flex flex-col bg-slate-50/40">
+                <div className="w-full md:w-80 lg:w-[320px] md:shrink-0 border-r border-slate-200 flex flex-col bg-slate-50/40">
                     {/* Search and Filters Header */}
                     <div className="p-3.5 border-b border-slate-200 space-y-2.5 bg-white">
                         <div className="relative">
@@ -491,32 +491,32 @@ export const VerificationDashboard: React.FC = () => {
                 </div>
 
                 {/* Right Interactive Detail Panel */}
-                <div className="flex-1 bg-slate-50/50 p-6 md:p-8 overflow-y-auto">
+                <div className="flex-1 min-w-0 bg-slate-50/50 p-6 md:p-8 overflow-y-auto">
                     {selectedStudent ? (
                         <div className="max-w-3xl mx-auto space-y-6 text-xs">
                             {/* Candidate Header Profile Banner */}
                             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                <div className="flex items-start gap-3.5">
-                                    <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-700 border border-blue-100 flex items-center justify-center font-bold text-base shadow-xs">
+                                <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                                    <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-700 border border-blue-100 flex items-center justify-center font-bold text-base shadow-xs shrink-0">
                                         {selectedStudent.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase()}
                                     </div>
-                                    <div>
+                                    <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <h2 className="text-base font-bold text-slate-900">{selectedStudent.name}</h2>
+                                            <h2 className="text-base font-bold text-slate-900 truncate">{selectedStudent.name}</h2>
                                             <StatusBadge status={selectedStudent.status} />
                                         </div>
-                                        <p className="text-slate-500 text-xs mt-0.5">{selectedStudent.email}</p>
+                                        <p className="text-slate-500 text-xs mt-0.5 truncate">{selectedStudent.email}</p>
                                         <p className="text-slate-400 text-[11px] mt-1 flex items-center gap-1.5">
-                                            <CalendarIcon className="w-3.5 h-3.5 text-slate-400" />
-                                            <span>Selected on: {new Date(selectedStudent.selectedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</span>
+                                            <CalendarIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                            <span className="truncate">Selected on: {new Date(selectedStudent.selectedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</span>
                                         </p>
                                     </div>
                                 </div>
 
-                                <div className="flex items-center flex-wrap gap-2">
+                                <div className="flex items-center gap-2 shrink-0">
                                     <button
                                         onClick={() => copyToClipboard(`${window.location.origin}/verify-docs/${selectedStudent.id}`, "Candidate Upload Portal Link")}
-                                        className="px-3 py-1.5 text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-colors border border-blue-200"
+                                        className="px-3 py-1.5 text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-colors border border-blue-200 whitespace-nowrap"
                                         title="Copy public upload link for this candidate"
                                     >
                                         {copiedToken?.includes(selectedStudent.id) ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <ExternalLink className="w-3.5 h-3.5 text-blue-600" />}
@@ -527,7 +527,7 @@ export const VerificationDashboard: React.FC = () => {
                                         onClick={() => exportCandidatePDF(selectedStudent)}
                                         variant="secondary"
                                         size="sm"
-                                        className="text-xs border-slate-200"
+                                        className="text-xs border-slate-200 whitespace-nowrap"
                                         title="Export Candidate Verification Dossier"
                                     >
                                         <FileText className="w-3.5 h-3.5 mr-1 text-slate-500" /> Dossier PDF
@@ -535,7 +535,7 @@ export const VerificationDashboard: React.FC = () => {
 
                                     <button
                                         onClick={() => handleDeleteStudent(selectedStudent.id, selectedStudent.name)}
-                                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors shrink-0"
                                         title="Remove candidate from onboarding"
                                     >
                                         <Trash2 className="w-4 h-4" />
