@@ -34,6 +34,10 @@ import AdminInternshipReviews from './pages/AdminInternshipReviews';
 import { RegisterOrganizationPage } from './pages/RegisterOrganizationPage';
 import { OrganizationStatusPage } from './pages/OrganizationStatusPage';
 import { PlatformAdminDashboard } from './pages/PlatformAdminDashboard';
+import { AdminLoginPage } from './pages/admin/AdminLoginPage';
+import { AdminMfaPage } from './pages/admin/AdminMfaPage';
+import { AdminForgotPasswordPage } from './pages/admin/AdminForgotPasswordPage';
+import { AdminSecurityPage } from './pages/admin/AdminSecurityPage';
 
 // Workday App Imports
 import { WorkdayAuthProvider } from './contexts/WorkdayAuthContext';
@@ -70,8 +74,15 @@ const App: React.FC = () => {
               <Route path="/submit-task" element={<TaskSubmissionPage />} />
               <Route path="/internship-end" element={<InternshipEndForm />} />
 
-              {/* Protected Platform Super Admin Route */}
-              <Route path="/platform-admin" element={<RequireAuth><PlatformAdminDashboard /></RequireAuth>} />
+              {/* Dedicated Super Admin 360° Authentication Routes */}
+              <Route path="/admin/login" element={<AdminLoginPage />} />
+              <Route path="/admin/verify-mfa" element={<AdminMfaPage />} />
+              <Route path="/admin/forgot-password" element={<AdminForgotPasswordPage />} />
+              <Route path="/admin/security" element={<AdminSecurityPage />} />
+
+              {/* Enterprise Super Admin 360° Console */}
+              <Route path="/platform-admin" element={<PlatformAdminDashboard />} />
+              <Route path="/platform-admin/*" element={<PlatformAdminDashboard />} />
 
               {/* Protected Dashboard Routes (with Sidebar) */}
               <Route element={<RequireAuth><DashboardLayout /></RequireAuth>}>

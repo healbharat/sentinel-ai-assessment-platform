@@ -59,7 +59,13 @@ export interface Organization {
 }
 
 export enum UserRole {
+  PLATFORM_OWNER = 'PLATFORM_OWNER',
   SUPER_ADMIN = 'SUPER_ADMIN',
+  SECURITY_ADMIN = 'SECURITY_ADMIN',
+  FINANCE_ADMIN = 'FINANCE_ADMIN',
+  SUPPORT_ADMIN = 'SUPPORT_ADMIN',
+  OPERATIONS_ADMIN = 'OPERATIONS_ADMIN',
+  AUDITOR = 'AUDITOR',
   ORG_ADMIN = 'ORG_ADMIN',
   COLLEGE_ADMIN = 'COLLEGE_ADMIN',
   COMPANY_HR = 'COMPANY_HR',
@@ -553,4 +559,242 @@ export interface InternshipSubmission {
   aiSummary?: string;
   aiSentiment?: string;
   organizationId?: string; // Multi-tenant isolation
+}
+
+// ============================================================================
+// SENTINEL AI ENTERPRISE SUPER ADMIN 360° MASTER TYPES
+// ============================================================================
+
+export type AdminRole = 
+  | 'PLATFORM_OWNER'
+  | 'SUPER_ADMIN'
+  | 'SECURITY_ADMIN'
+  | 'FINANCE_ADMIN'
+  | 'SUPPORT_ADMIN'
+  | 'OPERATIONS_ADMIN'
+  | 'AUDITOR';
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminRole;
+  avatarUrl?: string;
+  mfaEnabled: boolean;
+  mfaSecretMasked?: string;
+  lastLogin?: string;
+  lastLoginIp?: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+  sessionToken?: string;
+  sessionExpiresAt?: string;
+  createdAt: string;
+}
+
+export type SubscriptionLifecycle = 
+  | 'TRIALING'
+  | 'ACTIVE'
+  | 'PAYMENT_PENDING'
+  | 'PAST_DUE'
+  | 'GRACE_PERIOD'
+  | 'SUSPENDED'
+  | 'CANCELED'
+  | 'EXPIRED';
+
+export interface SubscriptionPlanDef {
+  id: string;
+  name: string;
+  code: OrganizationPlan;
+  description: string;
+  monthlyPrice: number;
+  annualPrice: number;
+  currency: string;
+  candidateLimit: number;
+  assessmentLimit: number;
+  staffSeats: number;
+  aiQuestionQuota: number;
+  proctoringHours: number;
+  liveProctoring: boolean;
+  customBranding: boolean;
+  apiAccess: boolean;
+  supportTier: 'COMMUNITY' | 'STANDARD' | 'PRIORITY' | 'DEDICATED_24_7';
+  isArchived: boolean;
+  customEntitlements?: string[];
+}
+
+export interface OrganizationSubscription {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  planCode: OrganizationPlan;
+  billingCycle: 'MONTHLY' | 'ANNUAL';
+  status: SubscriptionLifecycle;
+  startDate: string;
+  renewalDate: string;
+  cancelAtPeriodEnd: boolean;
+  discountPct?: number;
+  gracePeriodDays: number;
+  lastInvoiceId?: string;
+  totalPaid: number;
+}
+
+export interface PlatformInvoice {
+  id: string;
+  invoiceNumber: string;
+  organizationId: string;
+  organizationName: string;
+  planCode: OrganizationPlan;
+  amount: number;
+  taxAmount: number;
+  totalAmount: number;
+  currency: string;
+  status: 'PAID' | 'PENDING' | 'OVERDUE' | 'REFUNDED' | 'FAILED';
+  billingDate: string;
+  dueDate: string;
+  paidAt?: string;
+  paymentMethod?: string;
+  paymentReference?: string;
+  gstNumber?: string;
+  pdfUrl?: string;
+}
+
+export type SecuritySeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface SecurityIncident {
+  id: string;
+  timestamp: string;
+  severity: SecuritySeverity;
+  category: 
+    | 'AUTH_FAILURE' 
+    | 'RATE_LIMIT_EXCEEDED' 
+    | 'PRIVILEGE_ESCALATION' 
+    | 'CROSS_TENANT_VIOLATION' 
+    | 'PROCTORING_BREACH' 
+    | 'SUSPICIOUS_IP' 
+    | 'INTEGRATION_ERROR';
+  title: string;
+  description: string;
+  affectedOrgId?: string;
+  affectedOrgName?: string;
+  affectedUserEmail?: string;
+  ipAddress?: string;
+  status: 'OPEN' | 'INVESTIGATING' | 'RESOLVED' | 'FALSE_POSITIVE';
+  assignedReviewer?: string;
+  resolutionNotes?: string;
+  evidenceRef?: string;
+}
+
+export type EmergencyActionType = 
+  | 'MAINTENANCE_MODE'
+  | 'DISABLE_PUBLIC_REGISTRATION'
+  | 'PAUSE_CANDIDATE_INVITATIONS'
+  | 'PAUSE_AI_GENERATION'
+  | 'SUSPEND_COMPROMISED_ORGANIZATION'
+  | 'REVOKE_ADMINISTRATOR_SESSIONS'
+  | 'DISABLE_INTEGRATION'
+  | 'INCIDENT_BANNER_OVERRIDE'
+  | 'TRIGGER_DATABASE_BACKUP'
+  | 'SAFE_ROLLBACK_INITIATED'
+  | 'FEATURE_FLAG_EMERGENCY_OVERRIDE';
+
+export interface EmergencyActionLog {
+  id: string;
+  actionType: EmergencyActionType;
+  timestamp: string;
+  initiatedBy: string;
+  initiatorRole: AdminRole;
+  reason: string;
+  incidentId: string;
+  affectedServices: string[];
+  previousState: any;
+  newState: any;
+  status: 'ACTIVE' | 'REVERTED';
+  revertedAt?: string;
+  revertedBy?: string;
+}
+
+export type HealthStatusLevel = 'HEALTHY' | 'DEGRADED' | 'UNAVAILABLE' | 'NOT_CONFIGURED' | 'MAINTENANCE';
+
+export interface SystemHealthStatus {
+  serviceId: string;
+  serviceName: string;
+  category: 'CORE' | 'DATABASE' | 'STORAGE' | 'AI_ENGINE' | 'COMMUNICATION' | 'SECURITY';
+  status: HealthStatusLevel;
+  latencyMs: number;
+  uptimePercentage: number;
+  errorRatePercentage: number;
+  lastChecked: string;
+  details?: string;
+}
+
+export interface PlatformSupportTicket {
+  id: string;
+  ticketNumber: string;
+  organizationId: string;
+  organizationName: string;
+  requesterName: string;
+  requesterEmail: string;
+  category: 
+    | 'REGISTRATION' 
+    | 'VERIFICATION' 
+    | 'SUBSCRIPTION' 
+    | 'PAYMENT' 
+    | 'ASSESSMENT' 
+    | 'INVITATION' 
+    | 'TECHNICAL' 
+    | 'SECURITY' 
+    | 'OTHER';
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  status: 'OPEN' | 'IN_PROGRESS' | 'WAITING_ON_CLIENT' | 'RESOLVED' | 'CLOSED';
+  subject: string;
+  description: string;
+  assignedStaff?: string;
+  createdAt: string;
+  updatedAt: string;
+  slaTargetHours: number;
+  messages: Array<{
+    id: string;
+    sender: string;
+    isStaff: boolean;
+    text: string;
+    timestamp: string;
+  }>;
+}
+
+export interface PlatformUpdateRelease {
+  version: string;
+  buildNumber: string;
+  commitHash: string;
+  environment: 'PRODUCTION' | 'STAGING' | 'DEVELOPMENT';
+  releaseDate: string;
+  status: 'DEPLOYED' | 'PENDING_APPROVAL' | 'ROLLED_BACK' | 'FAILED';
+  approvedBy?: string;
+  releaseNotes: string[];
+  testResults: {
+    unitTestsPassed: number;
+    securityTestsPassed: number;
+    e2eTestsPassed: number;
+    totalTests: number;
+  };
+  featureFlags: Record<string, boolean>;
+}
+
+export interface GlobalSystemConfig {
+  maintenanceMode: boolean;
+  maintenanceMessage?: string;
+  publicRegistrationAllowed: boolean;
+  candidateInvitationsAllowed: boolean;
+  aiGenerationAllowed: boolean;
+  dualApprovalRequiredForCritical: boolean;
+  defaultTrialDays: number;
+  defaultGracePeriodDays: number;
+  proctoringStrictnessDefault: 'standard' | 'high' | 'strict';
+  dataRetentionDays: number;
+  gdprConsentRequired: boolean;
+  gstRatePercentage: number;
+  supportContactEmail: string;
+  activeAnnouncementBanner?: {
+    enabled: boolean;
+    text: string;
+    type: 'info' | 'warning' | 'critical';
+  };
 }
