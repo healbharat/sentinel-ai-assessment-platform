@@ -71,14 +71,32 @@ class DatabaseService {
         }
     }
 
+    private sanitize<T>(obj: T): T {
+        if (obj === null || obj === undefined) return obj;
+        if (typeof obj !== 'object') return obj;
+        if (Array.isArray(obj)) {
+            return obj
+                .filter(item => item !== undefined)
+                .map(item => this.sanitize(item)) as unknown as T;
+        }
+        const cleaned: Record<string, any> = {};
+        for (const [key, value] of Object.entries(obj as Record<string, any>)) {
+            if (value !== undefined) {
+                cleaned[key] = this.sanitize(value);
+            }
+        }
+        return cleaned as T;
+    }
+
     private async add<T>(colName: string, data: any, customId?: string) {
         try {
+            const cleanData = this.sanitize(data);
             if (customId) {
-                await setDoc(doc(db, colName, customId), data);
-                return { id: customId, ...data };
+                await setDoc(doc(db, colName, customId), cleanData);
+                return { id: customId, ...cleanData };
             } else {
-                const docRef = await addDoc(collection(db, colName), data);
-                return { id: docRef.id, ...data };
+                const docRef = await addDoc(collection(db, colName), cleanData);
+                return { id: docRef.id, ...cleanData };
             }
         } catch (e) {
             console.error(`Error add ${colName}`, e);
@@ -370,7 +388,8 @@ class DatabaseService {
 
     async updateCandidate(id: string, updates: Partial<CandidateProfile>) {
         try {
-            await setDoc(doc(db, COLS.CANDIDATES, id), updates, { merge: true });
+            const cleanUpdates = this.sanitize(updates);
+            await setDoc(doc(db, COLS.CANDIDATES, id), cleanUpdates, { merge: true });
         } catch (e) {
             console.error("Error updating candidate:", e);
         }
@@ -426,7 +445,8 @@ class DatabaseService {
 
     async updateInvitation(id: string, updates: Partial<Invitation>) {
         try {
-            await setDoc(doc(db, COLS.INVITATIONS, id), updates, { merge: true });
+            const cleanUpdates = this.sanitize(updates);
+            await setDoc(doc(db, COLS.INVITATIONS, id), cleanUpdates, { merge: true });
         } catch (e) {
             console.error("Error updating invitation:", e);
         }
@@ -890,7 +910,7 @@ class DatabaseService {
 
     async saveExamAttempt(attempt: ExamAttemptState): Promise<void> {
         try {
-            await setDoc(doc(db, COLS.EXAM_ATTEMPTS, attempt.attemptId), attempt, { merge: true });
+            await setDoc(doc(db, COLS.EXAM_ATTEMPTS, attempt.attemptId), this.sanitize(attempt), { merge: true });
         } catch (e) {
             console.error("Error saving exam attempt:", e);
             throw e;
@@ -899,7 +919,7 @@ class DatabaseService {
 
     async updateExamAttempt(attemptId: string, updates: Partial<ExamAttemptState>): Promise<void> {
         try {
-            await setDoc(doc(db, COLS.EXAM_ATTEMPTS, attemptId), updates, { merge: true });
+            await setDoc(doc(db, COLS.EXAM_ATTEMPTS, attemptId), this.sanitize(updates), { merge: true });
         } catch (e) {
             console.error("Error updating exam attempt:", e);
             throw e;
@@ -945,7 +965,7 @@ class DatabaseService {
 
     async claimSessionLease(lease: ExamSessionLease): Promise<void> {
         try {
-            await setDoc(doc(db, COLS.EXAM_SESSIONS, lease.id), lease, { merge: true });
+            await setDoc(doc(db, COLS.EXAM_SESSIONS, lease.id), this.sanitize(lease), { merge: true });
         } catch (e) {
             console.error("Error claiming session lease:", e);
             throw e;
@@ -977,7 +997,7 @@ class DatabaseService {
     // --- PROCTORING INCIDENTS & EVIDENCE ---
     async saveExamIncident(incident: ExamSecurityIncident): Promise<void> {
         try {
-            await setDoc(doc(db, COLS.EXAM_INCIDENTS, incident.incidentId), incident, { merge: true });
+            await setDoc(doc(db, COLS.EXAM_INCIDENTS, incident.incidentId), this.sanitize(incident), { merge: true });
         } catch (e) {
             console.error("Error saving exam incident:", e);
         }
