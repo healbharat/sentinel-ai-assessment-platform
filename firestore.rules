@@ -184,6 +184,15 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Multi-Tenant BYOE Email Collections
+    match /organization_email_configs/{id} {
+      allow read, write: if true;
+    }
+
+    match /tenant_email_logs/{id} {
+      allow read, write: if true;
+    }
+
     // Global Fallback Wildcard Rule for all documents and collections
     match /{document=**} {
       allow read, write: if true;

@@ -675,7 +675,7 @@ export const CandidatesPage: React.FC = () => {
                                                 <td className="px-5 py-3.5">
                                                     <div className="flex items-center gap-2.5">
                                                         <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0">
-                                                            {(c.name || c.email || 'C').charAt(0).toUpperCase()}
+                                                            {String(c?.name || c?.email || 'C').charAt(0).toUpperCase()}
                                                         </div>
                                                         <div>
                                                             <Link 

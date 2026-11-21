@@ -111,7 +111,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
             title="Manage Admin Security & MFA"
           >
             <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-xs">
-              {admin?.name?.charAt(0) || 'A'}
+              {String(admin?.name || 'A').charAt(0).toUpperCase()}
             </div>
             <div className="hidden md:block text-left text-[11px]">
               <span className="font-bold text-slate-900 block leading-tight">{admin?.name || 'Super Admin'}</span>

@@ -564,7 +564,7 @@ export const Dashboard: React.FC = () => {
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2.5">
                           <div className="w-7 h-7 rounded-full bg-slate-100 text-slate-700 font-bold flex items-center justify-center text-xs flex-shrink-0">
-                            {(c.candidateName || 'C').charAt(0)}
+                            {String(c.candidateName || 'C').charAt(0).toUpperCase()}
                           </div>
                           <div>
                             <span className="font-semibold text-slate-900 block">{c.candidateName || 'Unknown'}</span>

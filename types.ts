@@ -1191,3 +1191,108 @@ export interface CandidateSupportTicket {
   messages: CandidateSupportTicketMessage[];
 }
 
+// =======================================================
+// MULTI-TENANT BRING-YOUR-OWN-EMAIL (BYOE) DEFINITIONS
+// =======================================================
+
+export type TenantEmailProvider = 
+  | 'GMAIL_APP_PASSWORD' 
+  | 'GMAIL_OAUTH2' 
+  | 'OUTLOOK_OAUTH2' 
+  | 'CUSTOM_SMTP' 
+  | 'PLATFORM_DEFAULT';
+
+export type TenantEmailAuthMethod = 
+  | 'APP_PASSWORD' 
+  | 'OAUTH2' 
+  | 'PASSWORD';
+
+export type TenantEmailConnectionStatus = 
+  | 'UNCONFIGURED' 
+  | 'CONNECTED' 
+  | 'ERROR' 
+  | 'RATE_LIMITED' 
+  | 'SUSPENDED';
+
+export type TenantEmailDeliveryStatus = 
+  | 'PENDING' 
+  | 'QUEUED' 
+  | 'SENDING' 
+  | 'SENT' 
+  | 'DELIVERED' 
+  | 'FAILED' 
+  | 'BOUNCED';
+
+export type SentinelEmailEventType = 
+  | 'CANDIDATE_REGISTRATION' 
+  | 'EMAIL_VERIFICATION' 
+  | 'ASSESSMENT_ASSIGNMENT' 
+  | 'ASSESSMENT_REMINDER' 
+  | 'RESULT_PUBLICATION' 
+  | 'INTERVIEW_INVITATION' 
+  | 'INTERVIEW_CONFIRMATION' 
+  | 'INTERVIEW_RESCHEDULED' 
+  | 'SELECTION_DECISION' 
+  | 'OFFER_RELEASE' 
+  | 'OFFER_ACCEPTANCE' 
+  | 'DOCUMENT_REQUEST' 
+  | 'DOCUMENT_RESUBMISSION' 
+  | 'ONBOARDING_INSTRUCTIONS' 
+  | 'JOINING_UPDATES' 
+  | 'TEST_EMAIL';
+
+export interface TenantEmailConfig {
+  id: string;
+  organizationId: string;
+  provider: TenantEmailProvider;
+  senderDisplayName: string;
+  senderEmail: string;
+  replyToAddress?: string;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpSecure?: boolean;
+  smtpUsername?: string;
+  encryptedCredential?: string; // AES-256 encrypted
+  credentialMasked?: string;   // Display mask, never plaintext
+  oauthClientId?: string;
+  oauthTenantId?: string;
+  connectionStatus: TenantEmailConnectionStatus;
+  lastTestedAt?: string;
+  lastError?: string;
+  dailyQuota: number;
+  sentToday: number;
+  lastResetDate: string; // YYYY-MM-DD
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TenantEmailLog {
+  id: string;
+  organizationId: string;
+  recipientEmail: string;
+  recipientName?: string;
+  subject: string;
+  eventType: SentinelEmailEventType;
+  provider: TenantEmailProvider;
+  senderEmail: string;
+  status: TenantEmailDeliveryStatus;
+  attemptsCount: number;
+  maxAttempts: number;
+  nextRetryAt?: string;
+  errorDetails?: string;
+  idempotencyKey: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+  sentAt?: string;
+  deliveredAt?: string;
+}
+
+export interface EmailBrandingConfig {
+  logoUrl?: string;
+  brandColor: string;
+  footerText: string;
+  supportEmail: string;
+  signature: string;
+}
+
+

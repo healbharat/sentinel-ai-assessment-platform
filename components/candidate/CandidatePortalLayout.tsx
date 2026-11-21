@@ -219,7 +219,7 @@ export const CandidatePortalLayout: React.FC<CandidatePortalLayoutProps> = ({
                     {/* Candidate User Profile Chip & Logout */}
                     <div className="flex items-center gap-2.5 pl-3 border-l border-slate-200">
                         <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center border border-blue-200">
-                            {(candidateProfile?.name || candidateUser?.email || 'C').charAt(0).toUpperCase()}
+                            {String(candidateProfile?.name || candidateUser?.email || 'C').charAt(0).toUpperCase()}
                         </div>
                         <div className="hidden md:flex flex-col text-left">
                             <span className="text-xs font-bold text-slate-900 leading-tight">

@@ -1,6 +1,6 @@
 import { db } from './firebase';
 import {
-    collection, getDocs, addDoc, setDoc, doc, deleteDoc,
+    collection, getDocs, getDoc, addDoc, setDoc, doc, deleteDoc,
     query, where, orderBy, onSnapshot, Timestamp, writeBatch
 } from 'firebase/firestore';
 import { 
@@ -11,7 +11,8 @@ import {
     GlobalSystemConfig, PlatformUpdateRelease, SubscriptionPlanDef, OrganizationSettings,
     ExamAttemptState, ExamSessionLease, ExamSecurityIncident,
     CandidateAccountProfile, CandidateAssignment, CandidateNotification, CandidateOffer,
-    CandidateDocumentItem, CandidateOnboardingCase, CandidateSupportTicket
+    CandidateDocumentItem, CandidateOnboardingCase, CandidateSupportTicket,
+    TenantEmailConfig, TenantEmailLog
 } from '../types';
 import { FULL_QUESTION_BANK } from '../data/mockQuestions';
 import { 
@@ -55,7 +56,9 @@ const COLS = {
     CANDIDATE_OFFERS: 'candidate_offers',
     CANDIDATE_DOCUMENTS: 'candidate_documents',
     CANDIDATE_ONBOARDING: 'candidate_onboarding',
-    CANDIDATE_SUPPORT_TICKETS: 'candidate_support_tickets'
+    CANDIDATE_SUPPORT_TICKETS: 'candidate_support_tickets',
+    TENANT_EMAIL_CONFIGS: 'organization_email_configs',
+    TENANT_EMAIL_LOGS: 'tenant_email_logs'
 };
 
 const SEED_QUESTIONS: Question[] = [
@@ -1252,6 +1255,87 @@ class DatabaseService {
 
     async updateCandidateSupportTicket(id: string, updates: Partial<CandidateSupportTicket>): Promise<void> {
         await this.update(COLS.CANDIDATE_SUPPORT_TICKETS, id, updates);
+    }
+
+    // --- MULTI-TENANT BRING-YOUR-OWN-EMAIL (BYOE) ---
+    async getTenantEmailConfig(orgId: string): Promise<TenantEmailConfig | null> {
+        try {
+            const snap = await getDoc(doc(db, COLS.TENANT_EMAIL_CONFIGS, orgId));
+            if (snap.exists()) {
+                return { id: snap.id, ...snap.data() } as TenantEmailConfig;
+            }
+        } catch (e) {
+            console.error("Error fetching tenant email config:", e);
+        }
+        return null;
+    }
+
+    async saveTenantEmailConfig(config: TenantEmailConfig): Promise<TenantEmailConfig> {
+        const clean = this.sanitize(config);
+        await setDoc(doc(db, COLS.TENANT_EMAIL_CONFIGS, config.organizationId), clean, { merge: true });
+        return clean as TenantEmailConfig;
+    }
+
+    async updateTenantEmailConfig(orgId: string, updates: Partial<TenantEmailConfig>): Promise<void> {
+        await this.update(COLS.TENANT_EMAIL_CONFIGS, orgId, updates);
+    }
+
+    async deleteTenantEmailConfig(orgId: string): Promise<void> {
+        try {
+            await deleteDoc(doc(db, COLS.TENANT_EMAIL_CONFIGS, orgId));
+        } catch (e) {
+            console.error("Error deleting tenant email config:", e);
+        }
+    }
+
+    async getAllTenantEmailConfigs(): Promise<TenantEmailConfig[]> {
+        return await this.getAll<TenantEmailConfig>(COLS.TENANT_EMAIL_CONFIGS);
+    }
+
+    subscribeToTenantEmailConfig(orgId: string, callback: (cfg: TenantEmailConfig | null) => void) {
+        return onSnapshot(doc(db, COLS.TENANT_EMAIL_CONFIGS, orgId), (snap) => {
+            if (snap.exists()) {
+                callback({ id: snap.id, ...snap.data() } as TenantEmailConfig);
+            } else {
+                callback(null);
+            }
+        }, (err) => {
+            console.error("Error subscribing to email config:", err);
+            callback(null);
+        });
+    }
+
+    async addTenantEmailLog(log: TenantEmailLog): Promise<TenantEmailLog> {
+        return (await this.add(COLS.TENANT_EMAIL_LOGS, log, log.id)) as unknown as TenantEmailLog;
+    }
+
+    async updateTenantEmailLog(id: string, updates: Partial<TenantEmailLog>): Promise<void> {
+        await this.update(COLS.TENANT_EMAIL_LOGS, id, updates);
+    }
+
+    async getTenantEmailLogs(orgId: string): Promise<TenantEmailLog[]> {
+        const all = await this.getAll<TenantEmailLog>(COLS.TENANT_EMAIL_LOGS);
+        return all
+            .filter(l => l.organizationId === orgId)
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    async getAllTenantEmailLogs(): Promise<TenantEmailLog[]> {
+        const all = await this.getAll<TenantEmailLog>(COLS.TENANT_EMAIL_LOGS);
+        return all.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    subscribeToTenantEmailLogs(orgId: string, callback: (logs: TenantEmailLog[]) => void) {
+        const q = query(collection(db, COLS.TENANT_EMAIL_LOGS), where('organizationId', '==', orgId));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as TenantEmailLog))
+                .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to email logs:", err);
+            callback([]);
+        });
     }
 }
 

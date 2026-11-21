@@ -185,7 +185,7 @@ export const CandidateDetailPage: React.FC = () => {
                         </button>
 
                         <div className="w-11 h-11 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-base shadow-xs">
-                            {(candidate.name || candidate.email || 'C').charAt(0).toUpperCase()}
+                            {String(candidate.name || candidate.email || 'C').charAt(0).toUpperCase()}
                         </div>
 
                         <div>

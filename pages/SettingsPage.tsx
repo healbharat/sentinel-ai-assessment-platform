@@ -9,11 +9,12 @@ import {
 } from 'lucide-react';
 import { HEAL_BHARAT_ORG_ID } from '../services/migrationService';
 import { db } from '../services/db';
+import { EmailConfigurationTab } from '../components/settings/EmailConfigurationTab';
 
 export const SettingsPage: React.FC = () => {
   const { settings, updateSettings } = useSettings();
   const { organization, isSuperAdmin, refreshOrganization } = useAuth();
-  const [activeTab, setActiveTab] = useState<'general' | 'branding' | 'security' | 'billing'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'branding' | 'security' | 'billing' | 'email'>('general');
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
 
@@ -243,6 +244,15 @@ export const SettingsPage: React.FC = () => {
           }`}
         >
           <Award className="w-3.5 h-3.5" /> Subscription & Plan
+        </button>
+
+        <button
+          onClick={() => setActiveTab('email')}
+          className={`px-4 py-3 font-semibold text-xs transition-colors border-b-2 flex items-center gap-1.5 whitespace-nowrap ${
+            activeTab === 'email' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Mail className="w-3.5 h-3.5" /> Email Configuration
         </button>
       </div>
 
@@ -1058,6 +1068,17 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* TAB 5: EMAIL CONFIGURATION (BYOE) */}
+        {/* ================================================================ */}
+        {activeTab === 'email' && (
+          <EmailConfigurationTab
+            organizationId={organization?.id || HEAL_BHARAT_ORG_ID}
+            organizationName={organization?.name || orgName}
+            showToast={showToast}
+          />
         )}
 
       </div>

@@ -94,7 +94,7 @@ export const ResultDetailsPage: React.FC = () => {
                     <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50/50">
                         <div className="flex items-center gap-4">
                             <div className="w-12 h-12 bg-blue-100 text-blue-700 rounded-xl flex items-center justify-center font-bold text-lg">
-                                {(result.candidateName || result.candidateEmail || 'C').charAt(0)}
+                                {String(result.candidateName || result.candidateEmail || 'C').charAt(0).toUpperCase()}
                             </div>
                             <div>
                                 <h1 className="text-xl font-bold text-slate-900">{result.candidateName || result.candidateEmail || 'Candidate'}</h1>
