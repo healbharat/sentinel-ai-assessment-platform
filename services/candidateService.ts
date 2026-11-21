@@ -4,7 +4,9 @@ import {
     Invitation, 
     CandidateLifecycleStatus, 
     Exam,
-    CandidateActivityLog 
+    CandidateActivityLog,
+    CandidateAssignment,
+    CandidateNotification
 } from '../types';
 import { sendInvitationEmail } from './emailService';
 import { HEAL_BHARAT_ORG_ID } from './migrationService';
@@ -153,6 +155,52 @@ export const createInvitation = async (
 
     // Save invitation to DB
     await db.addInvitation(invite);
+
+    // Sync into candidate assignments & notifications for Candidate Lifecycle Portal 360°
+    try {
+        const orgs = await db.getOrganizations();
+        const currentOrg = orgs.find(o => o.id === tenantOrgId);
+        const orgName = currentOrg?.name || 'Partner Organization';
+        const cleanEmail = (params.candidateEmail || '').trim().toLowerCase();
+
+        const assignment: CandidateAssignment = {
+            id: `asgn_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+            candidateUid: params.candidateId,
+            candidateEmail: cleanEmail,
+            candidateName: (params.candidateName || '').trim() || 'Candidate',
+            organizationId: tenantOrgId,
+            organizationName: orgName,
+            examId: params.examId,
+            examTitle: params.examTitle || 'Proctored Assessment',
+            durationMinutes: 60,
+            token,
+            status: 'ASSIGNED',
+            attemptLimit: Number(params.attemptLimit) || 1,
+            attemptsUsed: 0,
+            assignedAt: new Date().toISOString(),
+            deadlineAt: expiresAt,
+            instructions: params.instructions || ''
+        };
+        await db.addCandidateAssignment(assignment);
+
+        await db.addCandidateNotification({
+            id: `notif_${Date.now()}_asgn_${Math.random().toString(36).substr(2, 5)}`,
+            recipientUid: params.candidateId,
+            recipientEmail: cleanEmail,
+            organizationId: tenantOrgId,
+            organizationName: orgName,
+            eventType: 'ASSESSMENT_ASSIGNED',
+            title: `Assessment Assigned: ${params.examTitle || 'Technical Assessment'}`,
+            message: `You have been assigned "${params.examTitle || 'Technical Assessment'}" by ${orgName}. Valid until ${new Date(expiresAt).toLocaleDateString()}.`,
+            relatedRecordId: assignment.id,
+            targetTab: 'assessments',
+            createdAt: new Date().toISOString(),
+            isRead: false,
+            deliveryStatus: 'DELIVERED'
+        });
+    } catch (portalSyncErr) {
+        console.warn("Candidate portal sync notice:", portalSyncErr);
+    }
 
     // Update candidate profile
     const candidateHistoryLog: CandidateActivityLog = {

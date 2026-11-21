@@ -9,7 +9,9 @@ import {
     Review, InterviewSession, InterviewAccess, SelectedStudent, TaskSubmission, InternshipSubmission,
     OrganizationSubscription, PlatformInvoice, SecurityIncident, EmergencyActionLog, PlatformSupportTicket,
     GlobalSystemConfig, PlatformUpdateRelease, SubscriptionPlanDef, OrganizationSettings,
-    ExamAttemptState, ExamSessionLease, ExamSecurityIncident
+    ExamAttemptState, ExamSessionLease, ExamSecurityIncident,
+    CandidateAccountProfile, CandidateAssignment, CandidateNotification, CandidateOffer,
+    CandidateDocumentItem, CandidateOnboardingCase, CandidateSupportTicket
 } from '../types';
 import { FULL_QUESTION_BANK } from '../data/mockQuestions';
 import { 
@@ -46,7 +48,14 @@ const COLS = {
     SETTINGS: 'settings',
     EXAM_ATTEMPTS: 'exam_attempts',
     EXAM_SESSIONS: 'exam_sessions',
-    EXAM_INCIDENTS: 'exam_incidents'
+    EXAM_INCIDENTS: 'exam_incidents',
+    CANDIDATE_ACCOUNTS: 'candidate_profiles',
+    CANDIDATE_ASSIGNMENTS: 'candidate_assignments',
+    CANDIDATE_NOTIFICATIONS: 'candidate_notifications',
+    CANDIDATE_OFFERS: 'candidate_offers',
+    CANDIDATE_DOCUMENTS: 'candidate_documents',
+    CANDIDATE_ONBOARDING: 'candidate_onboarding',
+    CANDIDATE_SUPPORT_TICKETS: 'candidate_support_tickets'
 };
 
 const SEED_QUESTIONS: Question[] = [
@@ -61,13 +70,22 @@ class DatabaseService {
     }
 
     // --- HELPER GENERIC METHODS ---
-    private async getAll<T>(colName: string): Promise<T[]> {
+    public async getAll<T>(colName: string): Promise<T[]> {
         try {
             const snap = await getDocs(collection(db, colName));
             return snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as T));
         } catch (e) {
             console.error(`Error get ${colName}`, e);
             return [];
+        }
+    }
+
+    public async update<T>(colName: string, id: string, updates: Partial<T>): Promise<void> {
+        try {
+            const clean = this.sanitize(updates);
+            await setDoc(doc(db, colName, id), clean, { merge: true });
+        } catch (e) {
+            console.error(`Error updating in ${colName}:`, e);
         }
     }
 
@@ -1012,6 +1030,228 @@ class DatabaseService {
             console.error("Error subscribing to incidents:", err);
             callback([]);
         });
+    }
+
+    // =========================================================================
+    // SENTINEL AI CANDIDATE LIFECYCLE PORTAL 360° DATABASE OPS
+    // =========================================================================
+
+    // --- CANDIDATE ACCOUNTS ---
+    async getCandidateAccount(uid: string): Promise<CandidateAccountProfile | null> {
+        try {
+            const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.CANDIDATE_ACCOUNTS, uid)));
+            if (snap.exists()) {
+                return { uid: snap.id, ...snap.data() } as CandidateAccountProfile;
+            }
+        } catch (e) {
+            console.error("Error getting candidate account:", e);
+        }
+        return null;
+    }
+
+    async saveCandidateAccount(profile: CandidateAccountProfile): Promise<CandidateAccountProfile> {
+        try {
+            const clean = this.sanitize(profile);
+            await setDoc(doc(db, COLS.CANDIDATE_ACCOUNTS, profile.uid), clean, { merge: true });
+            return clean as CandidateAccountProfile;
+        } catch (e) {
+            console.error("Error saving candidate account:", e);
+            throw e;
+        }
+    }
+
+    // --- CANDIDATE ASSIGNMENTS ---
+    async getCandidateAssignments(candidateUid?: string, candidateEmail?: string): Promise<CandidateAssignment[]> {
+        const all = await this.getAll<CandidateAssignment>(COLS.CANDIDATE_ASSIGNMENTS);
+        if (!candidateUid && !candidateEmail) return all;
+        const cleanEmail = (candidateEmail || '').trim().toLowerCase();
+        return all.filter(a => 
+            (candidateUid && a.candidateUid === candidateUid) ||
+            (cleanEmail && (a.candidateEmail || '').trim().toLowerCase() === cleanEmail)
+        );
+    }
+
+    subscribeToCandidateAssignments(candidateUid: string, callback: (assignments: CandidateAssignment[]) => void) {
+        const q = query(collection(db, COLS.CANDIDATE_ASSIGNMENTS), where('candidateUid', '==', candidateUid));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as CandidateAssignment));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to candidate assignments:", err);
+            callback([]);
+        });
+    }
+
+    async addCandidateAssignment(assignment: CandidateAssignment): Promise<CandidateAssignment> {
+        return (await this.add(COLS.CANDIDATE_ASSIGNMENTS, assignment, assignment.id)) as unknown as CandidateAssignment;
+    }
+
+    async updateCandidateAssignment(id: string, updates: Partial<CandidateAssignment>): Promise<void> {
+        await this.update(COLS.CANDIDATE_ASSIGNMENTS, id, updates);
+    }
+
+    // --- CANDIDATE NOTIFICATIONS ---
+    async getCandidateNotifications(candidateUid: string): Promise<CandidateNotification[]> {
+        const all = await this.getAll<CandidateNotification>(COLS.CANDIDATE_NOTIFICATIONS);
+        return all
+            .filter(n => n.recipientUid === candidateUid)
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    subscribeToCandidateNotifications(candidateUid: string, callback: (notifications: CandidateNotification[]) => void) {
+        const q = query(collection(db, COLS.CANDIDATE_NOTIFICATIONS), where('recipientUid', '==', candidateUid));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateNotification))
+                .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to notifications:", err);
+            callback([]);
+        });
+    }
+
+    async addCandidateNotification(notification: CandidateNotification): Promise<CandidateNotification> {
+        return (await this.add(COLS.CANDIDATE_NOTIFICATIONS, notification, notification.id)) as unknown as CandidateNotification;
+    }
+
+    async markCandidateNotificationAsRead(id: string): Promise<void> {
+        await this.update(COLS.CANDIDATE_NOTIFICATIONS, id, {
+            isRead: true,
+            readAt: new Date().toISOString()
+        });
+    }
+
+    async markAllCandidateNotificationsAsRead(candidateUid: string): Promise<void> {
+        const notifications = await this.getCandidateNotifications(candidateUid);
+        const unread = notifications.filter(n => !n.isRead);
+        for (const n of unread) {
+            await this.update(COLS.CANDIDATE_NOTIFICATIONS, n.id, {
+                isRead: true,
+                readAt: new Date().toISOString()
+            });
+        }
+    }
+
+    // --- CANDIDATE OFFERS ---
+    async getCandidateOffers(candidateUid: string): Promise<CandidateOffer[]> {
+        const all = await this.getAll<CandidateOffer>(COLS.CANDIDATE_OFFERS);
+        return all
+            .filter(o => o.candidateUid === candidateUid)
+            .sort((a, b) => new Date(b.releasedAt).getTime() - new Date(a.releasedAt).getTime());
+    }
+
+    subscribeToCandidateOffers(candidateUid: string, callback: (offers: CandidateOffer[]) => void) {
+        const q = query(collection(db, COLS.CANDIDATE_OFFERS), where('candidateUid', '==', candidateUid));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateOffer))
+                .sort((a, b) => new Date(b.releasedAt).getTime() - new Date(a.releasedAt).getTime());
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to candidate offers:", err);
+            callback([]);
+        });
+    }
+
+    async addCandidateOffer(offer: CandidateOffer): Promise<CandidateOffer> {
+        return (await this.add(COLS.CANDIDATE_OFFERS, offer, offer.id)) as unknown as CandidateOffer;
+    }
+
+    async updateCandidateOffer(id: string, updates: Partial<CandidateOffer>): Promise<void> {
+        await this.update(COLS.CANDIDATE_OFFERS, id, updates);
+    }
+
+    // --- CANDIDATE DOCUMENTS ---
+    async getCandidateDocuments(candidateUid: string): Promise<CandidateDocumentItem[]> {
+        const all = await this.getAll<CandidateDocumentItem>(COLS.CANDIDATE_DOCUMENTS);
+        return all.filter(d => d.candidateUid === candidateUid);
+    }
+
+    subscribeToCandidateDocuments(candidateUid: string, callback: (docs: CandidateDocumentItem[]) => void) {
+        const q = query(collection(db, COLS.CANDIDATE_DOCUMENTS), where('candidateUid', '==', candidateUid));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as CandidateDocumentItem));
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to candidate documents:", err);
+            callback([]);
+        });
+    }
+
+    async addCandidateDocument(docItem: CandidateDocumentItem): Promise<CandidateDocumentItem> {
+        return (await this.add(COLS.CANDIDATE_DOCUMENTS, docItem, docItem.id)) as unknown as CandidateDocumentItem;
+    }
+
+    async saveCandidateDocument(docItem: CandidateDocumentItem): Promise<CandidateDocumentItem> {
+        return this.addCandidateDocument(docItem);
+    }
+
+    async updateCandidateDocument(id: string, updates: Partial<CandidateDocumentItem>): Promise<void> {
+        await this.update(COLS.CANDIDATE_DOCUMENTS, id, updates);
+    }
+
+    // --- CANDIDATE ONBOARDING CASES ---
+    async getCandidateOnboarding(candidateUid: string): Promise<CandidateOnboardingCase | null> {
+        const all = await this.getAll<CandidateOnboardingCase>(COLS.CANDIDATE_ONBOARDING);
+        const match = all.find(c => c.candidateUid === candidateUid);
+        return match || null;
+    }
+
+    subscribeToCandidateOnboarding(candidateUid: string, callback: (c: CandidateOnboardingCase | null) => void) {
+        const q = query(collection(db, COLS.CANDIDATE_ONBOARDING), where('candidateUid', '==', candidateUid));
+        return onSnapshot(q, (snap) => {
+            if (snap.empty) {
+                callback(null);
+            } else {
+                const docSnap = snap.docs[0];
+                callback({ id: docSnap.id, ...docSnap.data() } as unknown as CandidateOnboardingCase);
+            }
+        }, (err) => {
+            console.error("Error subscribing to onboarding:", err);
+            callback(null);
+        });
+    }
+
+    async addCandidateOnboarding(onboardingCase: CandidateOnboardingCase): Promise<CandidateOnboardingCase> {
+        return (await this.add(COLS.CANDIDATE_ONBOARDING, onboardingCase, onboardingCase.id)) as unknown as CandidateOnboardingCase;
+    }
+
+    async saveCandidateOnboarding(onboardingCase: CandidateOnboardingCase): Promise<CandidateOnboardingCase> {
+        return this.addCandidateOnboarding(onboardingCase);
+    }
+
+    async updateCandidateOnboarding(id: string, updates: Partial<CandidateOnboardingCase>): Promise<void> {
+        await this.update(COLS.CANDIDATE_ONBOARDING, id, updates);
+    }
+
+    // --- CANDIDATE SUPPORT TICKETS ---
+    async getCandidateSupportTickets(candidateUid: string): Promise<CandidateSupportTicket[]> {
+        const all = await this.getAll<CandidateSupportTicket>(COLS.CANDIDATE_SUPPORT_TICKETS);
+        return all
+            .filter(t => t.candidateUid === candidateUid)
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    subscribeToCandidateSupportTickets(candidateUid: string, callback: (tickets: CandidateSupportTicket[]) => void) {
+        const q = query(collection(db, COLS.CANDIDATE_SUPPORT_TICKETS), where('candidateUid', '==', candidateUid));
+        return onSnapshot(q, (snap) => {
+            const list = snap.docs
+                .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateSupportTicket))
+                .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+            callback(list);
+        }, (err) => {
+            console.error("Error subscribing to support tickets:", err);
+            callback([]);
+        });
+    }
+
+    async addCandidateSupportTicket(ticket: CandidateSupportTicket): Promise<CandidateSupportTicket> {
+        return (await this.add(COLS.CANDIDATE_SUPPORT_TICKETS, ticket, ticket.id)) as unknown as CandidateSupportTicket;
+    }
+
+    async updateCandidateSupportTicket(id: string, updates: Partial<CandidateSupportTicket>): Promise<void> {
+        await this.update(COLS.CANDIDATE_SUPPORT_TICKETS, id, updates);
     }
 }
 

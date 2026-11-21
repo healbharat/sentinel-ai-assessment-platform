@@ -934,3 +934,260 @@ export interface ExamIntegrityRule {
   confidenceThreshold: number;
   requiresProctorReview: boolean;
 }
+
+// =========================================================================
+// SENTINEL AI CANDIDATE LIFECYCLE PORTAL 360° DATA MODELS
+// =========================================================================
+
+export interface CandidateEducation {
+  college?: string;
+  degree?: string;
+  branch?: string;
+  graduationYear?: string;
+  cgpa?: string;
+}
+
+export interface CandidateAccountProfile {
+  uid: string; // Firebase Auth UID
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  phone?: string;
+  education?: CandidateEducation;
+  skills?: string[];
+  resumeUrl?: string;
+  portfolioUrl?: string;
+  linkedinUrl?: string;
+  githubUrl?: string;
+  bio?: string;
+  preferredRole?: string;
+  avatarUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt?: string;
+  associatedCandidateIds?: string[]; // IDs in legacy or multi-tenant 'candidates' collection
+}
+
+export type CandidateAssignmentStatus = 
+  | 'ASSIGNED'
+  | 'SYSTEM_CHECK'
+  | 'IN_PROGRESS'
+  | 'SUBMITTED'
+  | 'EVALUATION_PENDING'
+  | 'COMPLETED'
+  | 'EXPIRED';
+
+export interface CandidateAssignment {
+  id: string;
+  candidateUid: string;
+  candidateEmail: string;
+  candidateName: string;
+  organizationId: string;
+  organizationName: string;
+  examId: string;
+  examTitle: string;
+  examType?: string;
+  durationMinutes: number;
+  roundsCount?: number;
+  token: string;
+  status: CandidateAssignmentStatus;
+  attemptLimit: number;
+  attemptsUsed: number;
+  assignedAt: string;
+  deadlineAt: string;
+  instructions?: string;
+  score?: number;
+  passed?: boolean;
+  resultPublished?: boolean;
+  resultId?: string;
+  recruitmentStage?: RecruitmentStage;
+}
+
+export type CandidateNotificationType =
+  | 'ASSESSMENT_ASSIGNED'
+  | 'ASSESSMENT_REMINDER'
+  | 'ASSESSMENT_SUBMITTED'
+  | 'RESULT_PUBLISHED'
+  | 'INTERVIEW_INVITATION'
+  | 'INTERVIEW_CONFIRMED'
+  | 'INTERVIEW_RESCHEDULED'
+  | 'SELECTION_DECISION'
+  | 'OFFER_RELEASED'
+  | 'OFFER_RESPONSE_RECORDED'
+  | 'DOCUMENTS_REQUESTED'
+  | 'DOCUMENTS_VERIFIED'
+  | 'DOCUMENTS_REJECTED'
+  | 'ONBOARDING_UPDATE'
+  | 'SUPPORT_REPLY';
+
+export interface CandidateNotification {
+  id: string;
+  recipientUid: string;
+  recipientEmail: string;
+  organizationId: string;
+  organizationName: string;
+  eventType: CandidateNotificationType;
+  title: string;
+  message: string;
+  relatedRecordId?: string;
+  targetTab?: 'overview' | 'assessments' | 'results' | 'applications' | 'interviews' | 'offers' | 'documents' | 'onboarding' | 'notifications' | 'profile' | 'support' | 'settings';
+  createdAt: string;
+  readAt?: string;
+  isRead: boolean;
+  deliveryStatus: 'DELIVERED' | 'QUEUED' | 'FAILED';
+}
+
+export type RecruitmentStage =
+  | 'ASSESSMENT_ASSIGNED'
+  | 'ASSESSMENT_IN_PROGRESS'
+  | 'ASSESSMENT_SUBMITTED'
+  | 'EVALUATION_PENDING'
+  | 'RESULT_PUBLISHED'
+  | 'SHORTLISTED'
+  | 'INTERVIEW_INVITED'
+  | 'INTERVIEW_BOOKED'
+  | 'INTERVIEW_COMPLETED'
+  | 'INTERVIEW_REVIEW'
+  | 'SELECTED'
+  | 'NOT_SELECTED'
+  | 'OFFER_RELEASED'
+  | 'OFFER_ACCEPTED'
+  | 'OFFER_DECLINED'
+  | 'DOCUMENTS_PENDING'
+  | 'DOCUMENTS_UNDER_REVIEW'
+  | 'DOCUMENTS_VERIFIED'
+  | 'ONBOARDING_IN_PROGRESS'
+  | 'ONBOARDING_COMPLETED'
+  | 'APPLICATION_CLOSED';
+
+export type OfferStatus = 'RELEASED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
+
+export interface CandidateOffer {
+  id: string;
+  candidateUid: string;
+  candidateName: string;
+  candidateEmail: string;
+  organizationId: string;
+  organizationName: string;
+  organizationLogo?: string;
+  position: string;
+  department?: string;
+  compensation: string; // e.g. "₹8,50,000 / annum" or "₹25,000 / month stipend"
+  startDate: string;
+  workLocation: string; // e.g. "Bengaluru, India (Hybrid)"
+  workMode: 'REMOTE' | 'HYBRID' | 'ON_SITE';
+  termsAndConditions: string[];
+  acceptanceDeadline: string;
+  signatoryName: string;
+  signatoryTitle: string;
+  status: OfferStatus;
+  releasedAt: string;
+  respondedAt?: string;
+  responseComments?: string;
+  electronicSignature?: {
+    signerName: string;
+    signedAt: string;
+    ipAddress?: string;
+    consentText: string;
+  };
+}
+
+export type DocumentVerificationStatus = 
+  | 'NOT_UPLOADED'
+  | 'UPLOADED'
+  | 'UNDER_REVIEW'
+  | 'VERIFIED'
+  | 'REJECTED'
+  | 'RESUBMISSION_REQUIRED';
+
+export interface CandidateDocumentItem {
+  id: string;
+  candidateUid: string;
+  organizationId: string;
+  organizationName?: string;
+  documentType: 'PASSPORT_PHOTO' | 'GOVT_ID' | 'MARKSHEET' | 'DEGREE_CERTIFICATE' | 'RESUME' | 'EXPERIENCE_LETTER' | 'OTHER';
+  title: string;
+  description: string;
+  isMandatory: boolean;
+  fileUrl?: string;
+  fileName?: string;
+  fileSizeBytes?: number;
+  fileType?: string;
+  uploadedAt?: string;
+  status: DocumentVerificationStatus;
+  reviewerRemarks?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+}
+
+export interface CandidateOnboardingTask {
+  id: string;
+  title: string;
+  description: string;
+  category: 'OFFER' | 'DOCUMENT' | 'POLICY' | 'LOGISTICS' | 'IT_SETUP' | 'MEETING' | 'HR_APPROVAL';
+  isCompleted: boolean;
+  completedAt?: string;
+  requiredAction?: string;
+  isHRApproval?: boolean;
+}
+
+export interface CandidateOnboardingCase {
+  id: string;
+  candidateUid: string;
+  organizationId: string;
+  organizationName: string;
+  role: string;
+  joiningDate: string;
+  reportingTime: string;
+  reportingLocation: string;
+  assignedMentorName: string;
+  assignedMentorEmail: string;
+  inductionSchedule: Array<{ time: string; topic: string; host: string }>;
+  joiningInstructions: string[];
+  status: 'IN_PROGRESS' | 'COMPLETED' | 'ON_HOLD';
+  tasks: CandidateOnboardingTask[];
+  progressPercentage: number;
+  finalApprovalBy?: string;
+  finalApprovalAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CandidateSupportCategory =
+  | 'EXAM_TECHNICAL_ISSUE'
+  | 'ASSESSMENT_ACCESS_PROBLEM'
+  | 'RESULT_QUERY'
+  | 'INTERVIEW_RESCHEDULE'
+  | 'OFFER_CLARIFICATION'
+  | 'DOCUMENT_ISSUE'
+  | 'ONBOARDING_SUPPORT'
+  | 'OTHER';
+
+export interface CandidateSupportTicketMessage {
+  id: string;
+  senderName: string;
+  senderUid: string;
+  isStaff: boolean;
+  text: string;
+  timestamp: string;
+}
+
+export interface CandidateSupportTicket {
+  id: string;
+  ticketNumber: string;
+  candidateUid: string;
+  candidateName: string;
+  candidateEmail: string;
+  organizationId?: string;
+  organizationName?: string;
+  category: CandidateSupportCategory;
+  subject: string;
+  description: string;
+  relatedAssessmentId?: string;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+  createdAt: string;
+  updatedAt: string;
+  messages: CandidateSupportTicketMessage[];
+}
+

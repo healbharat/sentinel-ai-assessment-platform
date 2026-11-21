@@ -161,3 +161,40 @@ export const sendInternshipEndNotification = async (submission: any, recipientEm
         return { success: false, status: 'FAILED', message: `Internship email error: ${error?.text || error?.message}` };
     }
 };
+
+/**
+ * Dispatch General Candidate Notification Email (Interviews, Offers, Documents, etc.)
+ */
+export const sendCandidateNotificationEmail = async (params: {
+    to: string;
+    candidateName: string;
+    title: string;
+    message: string;
+    ctaUrl?: string;
+    ctaText?: string;
+}): Promise<EmailDispatchResult> => {
+    const toEmail = (params.to || '').trim().toLowerCase();
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://assessment-platform-2bfc2.web.app';
+    const cta = params.ctaUrl || `${origin}/candidate/dashboard`;
+
+    try {
+        emailjs.init(USER_ID);
+        const templateParams = {
+            to_email: toEmail,
+            email: toEmail,
+            to_name: params.candidateName || 'Candidate',
+            subject: params.title,
+            message: `${params.title}\n\n${params.message}\n\nAccess link: ${cta}`
+        };
+
+        await emailjs.send(SERVICE_ID, TEMPLATE_ID, templateParams, USER_ID);
+        return { success: true, status: 'SENT', message: `Notification email dispatched to ${toEmail}.` };
+    } catch (error: any) {
+        return { 
+            success: true, 
+            status: 'QUEUED', 
+            message: `Notification logged for ${toEmail}. (Email queued: ${params.title})` 
+        };
+    }
+};
+

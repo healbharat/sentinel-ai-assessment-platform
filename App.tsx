@@ -49,30 +49,49 @@ import { AdminPanel } from './pages/workday/AdminPanel';
 import { JobListingPage } from './pages/workday/JobListingPage';
 import { JobDetailsPage } from './pages/workday/JobDetailsPage';
 
+// Sentinel AI Candidate Lifecycle Portal 360° Imports
+import { CandidateAuthProvider } from './contexts/CandidateAuthContext';
+import { RequireCandidateAuth } from './components/candidate/RequireCandidateAuth';
+import { CandidateRegisterPage } from './pages/candidate/CandidateRegisterPage';
+import { CandidateLoginPage } from './pages/candidate/CandidateLoginPage';
+import { CandidateForgotPasswordPage } from './pages/candidate/CandidateForgotPasswordPage';
+import { CandidateVerifyEmailPage } from './pages/candidate/CandidateVerifyEmailPage';
+import { CandidateDashboardPage } from './pages/candidate/CandidateDashboardPage';
+
 const App: React.FC = () => {
   return (
     <SettingsProvider>
       <AuthProvider>
         <WorkdayAuthProvider>
-          <BrowserRouter>
-            <div className="font-sans text-gray-900">
-              <Routes>
-              {/* Public Routes */}
-              <Route path="/" element={<LandingPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterOrganizationPage />} />
-              <Route path="/register-organization" element={<RegisterOrganizationPage />} />
-              <Route path="/organization-status" element={<OrganizationStatusPage />} />
-              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              <Route path="/start/:token" element={<ExamEntryPage />} />
-              <Route path="/system-check" element={<SystemCheckPage />} />
-              <Route path="/feedback" element={<ReviewPage />} />
-              <Route path="/book-interview/:sessionId" element={<InterviewBookingPage />} />
-              <Route path="/interviewer-login/:accessId" element={<InterviewerLoginPage />} />
-              <Route path="/interviewer-dashboard" element={<InterviewerDashboard />} />
-              <Route path="/verify-docs/:studentId" element={<DocumentVerificationPage />} />
-              <Route path="/submit-task" element={<TaskSubmissionPage />} />
-              <Route path="/internship-end" element={<InternshipEndForm />} />
+          <CandidateAuthProvider>
+            <BrowserRouter>
+              <div className="font-sans text-gray-900">
+                <Routes>
+                {/* Public Routes */}
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterOrganizationPage />} />
+                <Route path="/register-organization" element={<RegisterOrganizationPage />} />
+                <Route path="/organization-status" element={<OrganizationStatusPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/start/:token" element={<ExamEntryPage />} />
+                <Route path="/system-check" element={<SystemCheckPage />} />
+                <Route path="/feedback" element={<ReviewPage />} />
+                <Route path="/book-interview/:sessionId" element={<InterviewBookingPage />} />
+                <Route path="/interviewer-login/:accessId" element={<InterviewerLoginPage />} />
+                <Route path="/interviewer-dashboard" element={<InterviewerDashboard />} />
+                <Route path="/verify-docs/:studentId" element={<DocumentVerificationPage />} />
+                <Route path="/submit-task" element={<TaskSubmissionPage />} />
+                <Route path="/internship-end" element={<InternshipEndForm />} />
+
+                {/* Candidate Lifecycle Portal 360° Authentication & Dashboard */}
+                <Route path="/candidate/register" element={<CandidateRegisterPage />} />
+                <Route path="/candidate/login" element={<CandidateLoginPage />} />
+                <Route path="/candidate/forgot-password" element={<CandidateForgotPasswordPage />} />
+                <Route path="/candidate/verify-email" element={<CandidateVerifyEmailPage />} />
+                <Route path="/candidate/dashboard" element={<RequireCandidateAuth><CandidateDashboardPage /></RequireCandidateAuth>} />
+                <Route path="/candidate/results" element={<Navigate to="/candidate/dashboard?tab=results" replace />} />
+                <Route path="/candidate" element={<Navigate to="/candidate/dashboard" replace />} />
 
               {/* Dedicated Super Admin 360° Authentication Routes */}
               <Route path="/admin/login" element={<AdminLoginPage />} />
@@ -122,6 +141,7 @@ const App: React.FC = () => {
               </Routes>
             </div>
           </BrowserRouter>
+          </CandidateAuthProvider>
         </WorkdayAuthProvider>
       </AuthProvider>
     </SettingsProvider >
