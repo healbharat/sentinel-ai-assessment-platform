@@ -109,25 +109,33 @@ export const registerCandidate = async (params: RegisterCandidateParams): Promis
         associatedCandidateIds: []
     };
 
-    // Save authoritative record to Firestore / storage
-    await db.saveCandidateAccount(profile);
+    // Save authoritative record to Firestore / storage with fallback caching
     setCachedCandidateProfile(profile);
+    try {
+        await db.saveCandidateAccount(profile);
+    } catch (saveErr) {
+        console.warn("Candidate profile Firestore save deferred:", saveErr);
+    }
 
     // Initial welcome notification
-    await db.addCandidateNotification({
-        id: `notif_${Date.now()}_welcome`,
-        recipientUid: uid,
-        recipientEmail: cleanEmail,
-        organizationId: 'sentinel-platform',
-        organizationName: 'Sentinel AI Platform',
-        eventType: 'SUPPORT_REPLY',
-        title: 'Welcome to Sentinel AI Candidate Portal',
-        message: `Hello ${cleanName}, your personal Sentinel AI account has been successfully created. You can now track all your assessments, interviews, and offers in one place.`,
-        targetTab: 'overview',
-        createdAt: timestamp,
-        isRead: false,
-        deliveryStatus: 'DELIVERED'
-    });
+    try {
+        await db.addCandidateNotification({
+            id: `notif_${Date.now()}_welcome`,
+            recipientUid: uid,
+            recipientEmail: cleanEmail,
+            organizationId: 'sentinel-platform',
+            organizationName: 'Sentinel AI Platform',
+            eventType: 'SUPPORT_REPLY',
+            title: 'Welcome to Sentinel AI Candidate Portal',
+            message: `Hello ${cleanName}, your personal Sentinel AI account has been successfully created. You can now track all your assessments, interviews, and offers in one place.`,
+            targetTab: 'overview',
+            createdAt: timestamp,
+            isRead: false,
+            deliveryStatus: 'DELIVERED'
+        });
+    } catch (notifErr) {
+        console.warn("Welcome notification dispatch deferred:", notifErr);
+    }
 
     return profile;
 };

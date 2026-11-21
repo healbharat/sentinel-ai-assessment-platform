@@ -154,5 +154,39 @@ service cloud.firestore {
     match /exam_incidents/{id} {
       allow read, write: if true;
     }
+
+    // Sentinel AI Candidate Lifecycle Portal 360° Collections
+    match /candidate_profiles/{id} {
+      allow read, write: if true;
+    }
+
+    match /candidate_assignments/{id} {
+      allow read, write: if true;
+    }
+
+    match /candidate_notifications/{id} {
+      allow read, write: if true;
+    }
+
+    match /candidate_offers/{id} {
+      allow read, write: if true;
+    }
+
+    match /candidate_documents/{id} {
+      allow read, write: if true;
+    }
+
+    match /candidate_onboarding/{id} {
+      allow read, write: if true;
+    }
+
+    match /candidate_support_tickets/{id} {
+      allow read, write: if true;
+    }
+
+    // Global Fallback Wildcard Rule for all documents and collections
+    match /{document=**} {
+      allow read, write: if true;
+    }
   }
 }

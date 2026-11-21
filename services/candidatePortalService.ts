@@ -32,96 +32,101 @@ export class CandidatePortalService {
         const cleanEmail = (candidateEmail || '').trim().toLowerCase();
         if (!cleanEmail) return [];
 
-        // 1. Fetch current direct assignments
-        let currentAssignments = await db.getCandidateAssignments(candidateUid, cleanEmail);
+        try {
+            // 1. Fetch current direct assignments
+            let currentAssignments = await db.getCandidateAssignments(candidateUid, cleanEmail);
 
-        // 2. Fetch all invitations matching candidate email
-        const allInvitations = await db.getAll<Invitation>('invitations');
-        const candidateInvites = allInvitations.filter(inv => 
-            (inv.candidateEmail || '').trim().toLowerCase() === cleanEmail
-        );
-
-        // 3. Fetch all exams to extract titles & metadata
-        const allExams = await db.getExams();
-        const examsMap = new Map(allExams.map(e => [e.id, e]));
-
-        // 4. Fetch all organizations
-        const allOrgs = await db.getOrganizations();
-        const orgsMap = new Map(allOrgs.map(o => [o.id, o.name]));
-
-        // 5. Fetch candidate results
-        const allResults = await db.getAll<CandidateResult>('results');
-
-        for (const inv of candidateInvites) {
-            const existing = currentAssignments.find(a => a.token === inv.token || (a.examId === inv.examId && a.organizationId === inv.organizationId));
-            const exam = examsMap.get(inv.examId);
-            const orgName = orgsMap.get(inv.organizationId || '') || 'Partner Organization';
-
-            // Check if there's already an evaluation result for this exam
-            const result = allResults.find(r => 
-                (r.candidateId === inv.candidateId || (r as any).candidateEmail === cleanEmail) &&
-                (r.examId === inv.examId || (r as any).examTitle === exam?.title)
+            // 2. Fetch all invitations matching candidate email
+            const allInvitations = await db.getAll<Invitation>('invitations');
+            const candidateInvites = allInvitations.filter(inv => 
+                (inv.candidateEmail || '').trim().toLowerCase() === cleanEmail
             );
 
-            let status: CandidateAssignment['status'] = 'ASSIGNED';
-            if (result) {
-                status = 'COMPLETED';
-            } else if (inv.status === 'COMPLETED') {
-                status = 'COMPLETED';
-            } else if (inv.status === 'IN_PROGRESS' || inv.linkOpenedAt) {
-                status = 'IN_PROGRESS';
-            } else if (new Date(inv.expiresAt).getTime() < Date.now()) {
-                status = 'EXPIRED';
-            }
+            // 3. Fetch all exams to extract titles & metadata
+            const allExams = await db.getExams();
+            const examsMap = new Map(allExams.map(e => [e.id, e]));
 
-            if (!existing) {
-                const newAssignment: CandidateAssignment = {
-                    id: `asgn_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-                    candidateUid,
-                    candidateEmail: cleanEmail,
-                    candidateName: candidateName || inv.candidateName || 'Candidate',
-                    organizationId: inv.organizationId || 'heal_bharat_internal',
-                    organizationName: orgName,
-                    examId: inv.examId,
-                    examTitle: exam?.title || inv.examTitle || 'Proctored Assessment',
-                    examType: exam?.type || 'Mixed',
-                    durationMinutes: exam?.durationMinutes || 60,
-                    roundsCount: exam?.rounds?.length || 1,
-                    token: inv.token,
-                    status,
-                    attemptLimit: inv.attemptLimit || 1,
-                    attemptsUsed: inv.attemptsUsed || (result ? 1 : 0),
-                    assignedAt: inv.createdAt || new Date().toISOString(),
-                    deadlineAt: inv.expiresAt,
-                    instructions: inv.instructions || exam?.instructions || 'Ensure you are in a quiet room with a functioning webcam.',
-                    score: result ? result.score : undefined,
-                    passed: result ? (result.score >= (exam?.passingScore || 60)) : undefined,
-                    resultPublished: result ? (result.screeningStatus === 'SHORTLISTED' || result.status === 'Selected' || (result as any).isPublished === true) : false,
-                    resultId: result?.id
-                };
+            // 4. Fetch all organizations
+            const allOrgs = await db.getOrganizations();
+            const orgsMap = new Map(allOrgs.map(o => [o.id, o.name]));
 
-                await db.addCandidateAssignment(newAssignment);
-                currentAssignments.push(newAssignment);
-            } else {
-                // Update assignment status if changed
-                if (existing.status !== status || (result && !existing.score)) {
-                    await db.updateCandidateAssignment(existing.id, {
+            // 5. Fetch candidate results
+            const allResults = await db.getAll<CandidateResult>('results');
+
+            for (const inv of candidateInvites) {
+                const existing = currentAssignments.find(a => a.token === inv.token || (a.examId === inv.examId && a.organizationId === inv.organizationId));
+                const exam = examsMap.get(inv.examId);
+                const orgName = orgsMap.get(inv.organizationId || '') || 'Partner Organization';
+
+                // Check if there's already an evaluation result for this exam
+                const result = allResults.find(r => 
+                    (r.candidateId === inv.candidateId || (r as any).candidateEmail === cleanEmail) &&
+                    (r.examId === inv.examId || (r as any).examTitle === exam?.title)
+                );
+
+                let status: CandidateAssignment['status'] = 'ASSIGNED';
+                if (result) {
+                    status = 'COMPLETED';
+                } else if (inv.status === 'COMPLETED') {
+                    status = 'COMPLETED';
+                } else if (inv.status === 'IN_PROGRESS' || inv.linkOpenedAt) {
+                    status = 'IN_PROGRESS';
+                } else if (new Date(inv.expiresAt).getTime() < Date.now()) {
+                    status = 'EXPIRED';
+                }
+
+                if (!existing) {
+                    const newAssignment: CandidateAssignment = {
+                        id: `asgn_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                        candidateUid,
+                        candidateEmail: cleanEmail,
+                        candidateName: candidateName || inv.candidateName || 'Candidate',
+                        organizationId: inv.organizationId || 'heal_bharat_internal',
+                        organizationName: orgName,
+                        examId: inv.examId,
+                        examTitle: exam?.title || inv.examTitle || 'Proctored Assessment',
+                        examType: exam?.type || 'Mixed',
+                        durationMinutes: exam?.durationMinutes || 60,
+                        roundsCount: exam?.rounds?.length || 1,
+                        token: inv.token,
                         status,
-                        score: result ? result.score : existing.score,
-                        passed: result ? (result.score >= (exam?.passingScore || 60)) : existing.passed,
-                        resultPublished: result ? (result.screeningStatus === 'SHORTLISTED' || result.status === 'Selected' || (result as any).isPublished === true) : existing.resultPublished,
-                        resultId: result?.id || existing.resultId
-                    });
-                    existing.status = status;
-                    if (result) {
-                        existing.score = result.score;
-                        existing.passed = result.score >= (exam?.passingScore || 60);
+                        attemptLimit: inv.attemptLimit || 1,
+                        attemptsUsed: inv.attemptsUsed || (result ? 1 : 0),
+                        assignedAt: inv.createdAt || new Date().toISOString(),
+                        deadlineAt: inv.expiresAt,
+                        instructions: inv.instructions || exam?.instructions || 'Ensure you are in a quiet room with a functioning webcam.',
+                        score: result ? result.score : undefined,
+                        passed: result ? (result.score >= (exam?.passingScore || 60)) : undefined,
+                        resultPublished: result ? (result.screeningStatus === 'SHORTLISTED' || result.status === 'Selected' || (result as any).isPublished === true) : false,
+                        resultId: result?.id
+                    };
+
+                    await db.addCandidateAssignment(newAssignment);
+                    currentAssignments.push(newAssignment);
+                } else {
+                    // Update assignment status if changed
+                    if (existing.status !== status || (result && !existing.score)) {
+                        await db.updateCandidateAssignment(existing.id, {
+                            status,
+                            score: result ? result.score : existing.score,
+                            passed: result ? (result.score >= (exam?.passingScore || 60)) : existing.passed,
+                            resultPublished: result ? (result.screeningStatus === 'SHORTLISTED' || result.status === 'Selected' || (result as any).isPublished === true) : existing.resultPublished,
+                            resultId: result?.id || existing.resultId
+                        });
+                        existing.status = status;
+                        if (result) {
+                            existing.score = result.score;
+                            existing.passed = result.score >= (exam?.passingScore || 60);
+                        }
                     }
                 }
             }
-        }
 
-        return currentAssignments;
+            return currentAssignments;
+        } catch (e) {
+            console.warn("Assignment sync fallback:", e);
+            return await db.getCandidateAssignments(candidateUid, cleanEmail);
+        }
     }
 
     /**

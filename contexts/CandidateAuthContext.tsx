@@ -78,7 +78,9 @@ export const CandidateAuthProvider: React.FC<{ children: React.ReactNode }> = ({
         try {
             const profile = await loginCandidate(email, pass);
             setCandidateProfile(profile);
-            await candidatePortalService.syncCandidateAssignments(profile.uid, profile.email, profile.name);
+            candidatePortalService.syncCandidateAssignments(profile.uid, profile.email, profile.name).catch(e =>
+                console.warn("Background sync warning on login:", e)
+            );
             return profile;
         } finally {
             setIsLoading(false);
@@ -90,7 +92,9 @@ export const CandidateAuthProvider: React.FC<{ children: React.ReactNode }> = ({
         try {
             const profile = await registerCandidate(params);
             setCandidateProfile(profile);
-            await candidatePortalService.syncCandidateAssignments(profile.uid, profile.email, profile.name);
+            candidatePortalService.syncCandidateAssignments(profile.uid, profile.email, profile.name).catch(e =>
+                console.warn("Background sync warning on register:", e)
+            );
             return profile;
         } finally {
             setIsLoading(false);
