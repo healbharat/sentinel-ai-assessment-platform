@@ -14,6 +14,7 @@ import {
     Invitation
 } from '../types';
 import { sendCandidateNotificationEmail } from './emailService';
+import { companyCandidateIntegrationService } from './companyCandidateIntegrationService';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 
@@ -278,77 +279,7 @@ export class CandidatePortalService {
         candidateEmail: string;
         candidatePhone?: string;
     }): Promise<{ success: boolean; message: string; bookedSlot?: InterviewSlot }> {
-        const session = await db.getInterviewSession(params.sessionId);
-        if (!session) {
-            return { success: false, message: "Interview session not found or expired." };
-        }
-
-        const slot = session.slots.find(s => s.id === params.slotId);
-        if (!slot) {
-            return { success: false, message: "Selected time slot does not exist." };
-        }
-
-        if (slot.isBooked) {
-            return { success: false, message: "This slot was just reserved by another candidate. Please choose another time." };
-        }
-
-        const updatedSlots = session.slots.map(s => {
-            if (s.id === params.slotId) {
-                return {
-                    ...s,
-                    isBooked: true,
-                    bookedBy: {
-                        name: params.candidateName,
-                        email: params.candidateEmail,
-                        phone: params.candidatePhone || '',
-                        status: 'Pending' as const
-                    },
-                    bookedAt: new Date().toISOString()
-                };
-            }
-            return s;
-        });
-
-        await db.updateInterviewSession(session.id, { slots: updatedSlots });
-
-        const updatedSlot = updatedSlots.find(s => s.id === params.slotId);
-
-        // Send In-app notification
-        await db.addCandidateNotification({
-            id: `notif_${Date.now()}_interview_booked`,
-            recipientUid: params.candidateUid,
-            recipientEmail: params.candidateEmail,
-            organizationId: session.organizationId || 'sentinel-partner',
-            organizationName: 'Interview Panel',
-            eventType: 'INTERVIEW_CONFIRMED',
-            title: 'Technical Interview Confirmed',
-            message: `Your interview for ${session.title} is confirmed on ${session.date} at ${slot.timeLabel}. Meeting link: ${session.meetLink}`,
-            relatedRecordId: session.id,
-            targetTab: 'interviews',
-            createdAt: new Date().toISOString(),
-            isRead: false,
-            deliveryStatus: 'DELIVERED'
-        });
-
-        // Trigger optional email
-        try {
-            await sendCandidateNotificationEmail({
-                to: params.candidateEmail,
-                candidateName: params.candidateName,
-                title: 'Technical Interview Scheduled',
-                message: `Your technical interview has been confirmed for ${session.date} at ${slot.timeLabel}.\nMeeting Link: ${session.meetLink}\nPlease be prepared with a functioning camera and quiet environment.`,
-                ctaUrl: session.meetLink,
-                ctaText: 'Join Meeting'
-            });
-        } catch (e) {
-            console.warn("Email dispatch error:", e);
-        }
-
-        return { 
-            success: true, 
-            message: `Interview slot confirmed for ${session.date} at ${slot.timeLabel}.`,
-            bookedSlot: updatedSlot 
-        };
+        return await companyCandidateIntegrationService.onInterviewBooked(params);
     }
 
     /**
@@ -361,42 +292,7 @@ export class CandidatePortalService {
         response: 'ACCEPTED' | 'DECLINED';
         comments?: string;
     }): Promise<void> {
-        const offers = await db.getCandidateOffers(params.candidateUid);
-        const offer = offers.find(o => o.id === params.offerId);
-        if (!offer) {
-            throw new Error("Offer not found or unauthorized.");
-        }
-
-        const timestamp = new Date().toISOString();
-
-        await db.updateCandidateOffer(params.offerId, {
-            status: params.response,
-            respondedAt: timestamp,
-            responseComments: params.comments || '',
-            electronicSignature: {
-                signerName: params.candidateName,
-                signedAt: timestamp,
-                ipAddress: 'candidate-verified',
-                consentText: `I hereby officially declare my decision to ${params.response.toLowerCase()} the employment/internship offer from ${offer.organizationName}.`
-            }
-        });
-
-        // Notification
-        await db.addCandidateNotification({
-            id: `notif_${Date.now()}_offer_response`,
-            recipientUid: params.candidateUid,
-            recipientEmail: offer.candidateEmail,
-            organizationId: offer.organizationId,
-            organizationName: offer.organizationName,
-            eventType: 'OFFER_RESPONSE_RECORDED',
-            title: `Offer ${params.response === 'ACCEPTED' ? 'Accepted' : 'Declined'}`,
-            message: `Your response (${params.response}) for the position of ${offer.position} has been securely recorded and dispatched to ${offer.organizationName}.`,
-            relatedRecordId: offer.id,
-            targetTab: 'offers',
-            createdAt: timestamp,
-            isRead: false,
-            deliveryStatus: 'DELIVERED'
-        });
+        await companyCandidateIntegrationService.onOfferResponded(params);
     }
 
     /**

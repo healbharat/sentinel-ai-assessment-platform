@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth';
 import { db } from './db';
 import { CandidateAccountProfile, CandidateEducation } from '../types';
+import { companyCandidateIntegrationService } from './companyCandidateIntegrationService';
 
 export interface RegisterCandidateParams {
     name: string;
@@ -137,6 +138,13 @@ export const registerCandidate = async (params: RegisterCandidateParams): Promis
         console.warn("Welcome notification dispatch deferred:", notifErr);
     }
 
+    // Auto-link pre-existing invitations & tenant profiles to newly created Firebase UID
+    try {
+        await companyCandidateIntegrationService.linkCandidateIdentity(uid, cleanEmail, cleanName);
+    } catch (linkErr) {
+        console.warn("Auto-linking candidate identity deferred:", linkErr);
+    }
+
     return profile;
 };
 
@@ -180,6 +188,14 @@ export const loginCandidate = async (email: string, pass: string): Promise<Candi
 
     await db.saveCandidateAccount(profile);
     setCachedCandidateProfile(profile);
+
+    // Auto-link any newly created invites across tenants
+    try {
+        await companyCandidateIntegrationService.linkCandidateIdentity(profile.uid, cleanEmail, profile.name);
+    } catch (linkErr) {
+        console.warn("Auto-linking candidate identity on login deferred:", linkErr);
+    }
+
     return profile;
 };
 

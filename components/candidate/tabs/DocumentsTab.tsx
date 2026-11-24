@@ -12,6 +12,7 @@ import {
     ShieldCheck
 } from 'lucide-react';
 import { db } from '../../../services/db';
+import { companyCandidateIntegrationService } from '../../../services/companyCandidateIntegrationService';
 
 interface DocumentsTabProps {
     documents: CandidateDocumentItem[];
@@ -72,6 +73,18 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                 };
 
                 await db.saveCandidateDocument(updatedDoc);
+
+                // Authoritative Real-Time Sync: Update candidate profile document status in organization dashboard
+                await companyCandidateIntegrationService.onDocumentUploaded({
+                    documentId: updatedDoc.id,
+                    candidateUid,
+                    organizationId: docItem.organizationId || 'general',
+                    documentType: docItem.documentType,
+                    documentName: docItem.title,
+                    fileUrl: updatedDoc.fileUrl || '',
+                    fileSize: file.size
+                }).catch(e => console.warn("Real-time document upload sync deferred:", e));
+
                 setUploadingDocId(null);
                 onRefresh();
             };

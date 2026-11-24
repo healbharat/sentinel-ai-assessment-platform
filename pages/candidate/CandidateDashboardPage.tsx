@@ -26,6 +26,7 @@ import {
 } from '../../types';
 import { db } from '../../services/db';
 import { candidatePortalService } from '../../services/candidatePortalService';
+import { companyCandidateIntegrationService } from '../../services/companyCandidateIntegrationService';
 
 export const CandidateDashboardPage: React.FC = () => {
     const { candidateUser, candidateProfile, refreshProfile } = useCandidateAuth();
@@ -64,9 +65,14 @@ export const CandidateDashboardPage: React.FC = () => {
             const res = await candidatePortalService.getCandidateResults(uid, email);
             setResults(res);
 
-            // Load organizations
-            const orgs = await db.getOrganizations();
-            setOrganizations(orgs);
+            // Load candidate-authorized organizations
+            const authOrgs = await companyCandidateIntegrationService.getAuthorizedOrganizationsForCandidate(uid, email);
+            if (authOrgs && authOrgs.length > 0) {
+                setOrganizations(authOrgs as any);
+            } else {
+                const orgs = await db.getOrganizations();
+                setOrganizations(orgs);
+            }
 
             // Load interviews
             const allSessions = await db.getAll<InterviewSession>('interviews');

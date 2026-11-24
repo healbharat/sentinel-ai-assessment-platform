@@ -238,6 +238,10 @@ export interface CandidateResult {
   reviewerNotes?: string;
   reviewedBy?: string;
   reviewedAt?: string;
+  candidateUid?: string; // Canonical Firebase Auth UID link
+  isPublished?: boolean; // Controls candidate portal visibility
+  publishedAt?: string;
+  publishedBy?: string;
 }
 
 export type CandidateLifecycleStatus = 
@@ -266,15 +270,20 @@ export interface CandidateProfile {
   name: string;
   email: string;
   phone?: string;
-  status: CandidateLifecycleStatus | 'Idle' | 'Invited' | 'In Progress' | 'Completed'; // Backward compatible
+  candidateUid?: string; // Canonical Firebase Auth UID link
+  status: CandidateLifecycleStatus | 'Idle' | 'Invited' | 'In Progress' | 'Completed' | 'Selected' | 'Rejected' | 'Onboarding Complete'; // Backward compatible
   assignedExamId?: string;
   assignedExamTitle?: string;
   invitedAt?: string;
   organizationId?: string; // Multi-tenant isolation
   invitationStatus?: 'NOT_SENT' | 'QUEUED' | 'SENDING' | 'SENT' | 'DELIVERED' | 'BOUNCED' | 'FAILED';
-  assessmentStatus?: 'NOT_STARTED' | 'LINK_OPENED' | 'SYSTEM_CHECK' | 'IN_PROGRESS' | 'COMPLETED' | 'EXPIRED' | 'ABANDONED';
+  assessmentStatus?: 'NOT_STARTED' | 'LINK_OPENED' | 'SYSTEM_CHECK' | 'IN_PROGRESS' | 'EVALUATION_PENDING' | 'COMPLETED' | 'EXPIRED' | 'ABANDONED';
   screeningStatus?: 'PENDING' | 'RECOMMENDED_FOR_REVIEW' | 'NEEDS_HUMAN_REVIEW' | 'BELOW_DEFINED_SCORE_THRESHOLD' | 'SHORTLISTED' | 'REJECTED' | 'RETEST_REQUESTED';
+  offerStatus?: 'NOT_ISSUED' | 'RELEASED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
+  documentStatus?: 'PENDING_UPLOAD' | 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED';
+  onboardingStatus?: 'NOT_STARTED' | 'IN_PROGRESS' | 'DOCUMENTS_PENDING' | 'VERIFIED' | 'COMPLETED';
   score?: number;
+  scorePublished?: boolean;
   lastActivityAt?: string;
   notes?: string;
   tags?: string[];

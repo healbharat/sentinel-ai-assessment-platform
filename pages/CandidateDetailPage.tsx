@@ -6,7 +6,10 @@ import {
     CandidateResult, 
     Invitation, 
     Exam, 
-    UserRole 
+    UserRole,
+    CandidateOffer,
+    CandidateDocumentItem,
+    CandidateOnboardingCase
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { HEAL_BHARAT_ORG_ID } from '../services/migrationService';
@@ -15,6 +18,7 @@ import {
     revokeCandidateInvitation 
 } from '../services/candidateService';
 import { recordScreeningDecision } from '../services/hiringService';
+import { companyCandidateIntegrationService } from '../services/companyCandidateIntegrationService';
 import { Button } from '../components/ui/Button';
 import { 
     ArrowLeft, 
@@ -35,7 +39,12 @@ import {
     Layers, 
     Check, 
     Trash2, 
-    Sparkles 
+    Sparkles,
+    Gift,
+    FileCheck2,
+    UploadCloud,
+    CheckSquare,
+    Eye
 } from 'lucide-react';
 
 export const CandidateDetailPage: React.FC = () => {
@@ -50,10 +59,27 @@ export const CandidateDetailPage: React.FC = () => {
     const [assignedExam, setAssignedExam] = useState<Exam | null>(null);
     const [loading, setLoading] = useState(true);
 
-    const [activeTab, setActiveTab] = useState<'overview' | 'rounds' | 'proctoring' | 'timeline' | 'decision'>('overview');
+    const [activeTab, setActiveTab] = useState<'overview' | 'rounds' | 'proctoring' | 'timeline' | 'decision' | 'offers' | 'documents' | 'onboarding'>('overview');
     const [decisionNotes, setDecisionNotes] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
     const [toastMessage, setToastMessage] = useState('');
+
+    // Additional 360 Lifecycle State
+    const [offers, setOffers] = useState<CandidateOffer[]>([]);
+    const [documents, setDocuments] = useState<CandidateDocumentItem[]>([]);
+    const [onboarding, setOnboarding] = useState<CandidateOnboardingCase | null>(null);
+
+    // Offer Release Modal State
+    const [showOfferModal, setShowOfferModal] = useState(false);
+    const [offerPosition, setOfferPosition] = useState('');
+    const [offerDepartment, setOfferDepartment] = useState('Engineering & Operations');
+    const [offerCompensation, setOfferCompensation] = useState('₹12,00,000 / year');
+    const [offerStartDate, setOfferStartDate] = useState('');
+    const [offerWorkMode, setOfferWorkMode] = useState<'REMOTE' | 'HYBRID' | 'ON_SITE'>('HYBRID');
+    const [offerWorkLocation, setOfferWorkLocation] = useState('Bangalore / Remote');
+    const [offerDeadline, setOfferDeadline] = useState('');
+    const [offerSignatoryName, setOfferSignatoryName] = useState(user?.name || 'Recruitment Director');
+    const [offerSignatoryTitle, setOfferSignatoryTitle] = useState('Director of Talent Acquisition');
 
     const showToast = (msg: string) => {
         setToastMessage(msg);
@@ -84,6 +110,19 @@ export const CandidateDetailPage: React.FC = () => {
                         const exam = await db.getExamById(cand.assignedExamId);
                         setAssignedExam(exam || null);
                     }
+
+                    // Load candidate offers
+                    const uidOrId = cand.candidateUid || cand.id;
+                    const candOffers = await db.getCandidateOffers(uidOrId);
+                    setOffers(candOffers.filter(o => o.organizationId === tenantOrgId || user?.role === UserRole.SUPER_ADMIN));
+
+                    // Load candidate documents
+                    const candDocs = await db.getCandidateDocuments(uidOrId);
+                    setDocuments(candDocs);
+
+                    // Load onboarding
+                    const candOnb = await db.getCandidateOnboarding(uidOrId);
+                    setOnboarding(candOnb);
                 }
             } catch (e) {
                 console.error("Error loading candidate details:", e);
@@ -141,6 +180,117 @@ export const CandidateDetailPage: React.FC = () => {
             const updated = await db.getCandidateById(candidate.id);
             setCandidate(updated || null);
             setDecisionNotes('');
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
+    const handlePublishResult = async () => {
+        if (!result?.id) return;
+        setIsProcessing(true);
+        try {
+            const updatedRes = await companyCandidateIntegrationService.onResultPublished({
+                resultId: result.id,
+                organizationId: tenantOrgId,
+                actor: user?.name
+            });
+            setResult(updatedRes);
+            showToast("Official scorecard published to candidate portal!");
+            if (candidate) {
+                const updated = await db.getCandidateById(candidate.id);
+                setCandidate(updated || null);
+            }
+        } catch (e: any) {
+            alert("Failed to publish result: " + e.message);
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
+    const handleReleaseOfferSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!candidate || !offerPosition.trim() || !offerCompensation.trim()) {
+            alert("Please specify designation and compensation.");
+            return;
+        }
+        setIsProcessing(true);
+        try {
+            const newOffer = await companyCandidateIntegrationService.onOfferReleased({
+                organizationId: tenantOrgId,
+                candidateId: candidate.id,
+                candidateUid: candidate.candidateUid || candidate.id,
+                candidateEmail: candidate.email,
+                candidateName: candidate.name,
+                position: offerPosition,
+                department: offerDepartment,
+                compensation: offerCompensation,
+                startDate: offerStartDate || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
+                workMode: offerWorkMode,
+                workLocation: offerWorkLocation || 'Bengaluru / Remote',
+                acceptanceDeadline: offerDeadline || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
+                signatoryName: offerSignatoryName || user?.name || 'Recruiter',
+                signatoryTitle: offerSignatoryTitle || 'Talent Acquisition Partner',
+                actor: user?.name
+            });
+            setOffers(prev => [newOffer, ...prev]);
+            setShowOfferModal(false);
+            showToast(`Offer for ${offerPosition} released to candidate portal!`);
+            const updated = await db.getCandidateById(candidate.id);
+            setCandidate(updated || null);
+        } catch (e: any) {
+            alert("Failed to release offer: " + e.message);
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
+    const handleReviewDocument = async (docId: string, status: 'VERIFIED' | 'REJECTED') => {
+        if (!candidate) return;
+        let remarks = '';
+        if (status === 'REJECTED') {
+            const input = prompt("Please provide reason for rejecting this document (visible to candidate):");
+            if (!input) return;
+            remarks = input;
+        }
+        setIsProcessing(true);
+        try {
+            await companyCandidateIntegrationService.onDocumentReviewed({
+                documentId: docId,
+                candidateUid: candidate.candidateUid || candidate.id,
+                organizationId: tenantOrgId,
+                status,
+                reviewerName: user?.name,
+                remarks
+            });
+            showToast(`Document ${status === 'VERIFIED' ? 'verified' : 'rejected'}.`);
+            const updatedDocs = await db.getCandidateDocuments(candidate.candidateUid || candidate.id);
+            setDocuments(updatedDocs);
+            const updated = await db.getCandidateById(candidate.id);
+            setCandidate(updated || null);
+        } catch (e: any) {
+            alert("Document review update failed: " + e.message);
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
+    const handleCompleteOnboarding = async () => {
+        if (!candidate) return;
+        if (!confirm(`Mark onboarding 100% complete for ${candidate.name}? This confirms all Day-1 induction, IT accounts, and compliance steps.`)) return;
+        setIsProcessing(true);
+        try {
+            await companyCandidateIntegrationService.onOnboardingCompleted({
+                candidateUid: candidate.candidateUid || candidate.id,
+                organizationId: tenantOrgId,
+                actor: user?.name
+            });
+            showToast("Candidate marked Onboarding Complete!");
+            const updatedCase = await db.getCandidateOnboarding(candidate.candidateUid || candidate.id);
+            setOnboarding(updatedCase);
+            const updated = await db.getCandidateById(candidate.id);
+            setCandidate(updated || null);
+        } catch (e: any) {
+            alert("Onboarding update failed: " + e.message);
         } finally {
             setIsProcessing(false);
         }
@@ -229,6 +379,24 @@ export const CandidateDetailPage: React.FC = () => {
                             </span>
                         )}
 
+                        {result && !result.isPublished && (
+                            <Button 
+                                variant="primary" 
+                                size="sm" 
+                                onClick={handlePublishResult} 
+                                disabled={isProcessing}
+                                className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+                            >
+                                <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Publish Result
+                            </Button>
+                        )}
+
+                        {result?.isPublished && (
+                            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full flex items-center gap-1">
+                                <Check className="w-3 h-3 text-emerald-600" /> Scorecard Published
+                            </span>
+                        )}
+
                         {candidate.activeInvitationToken && (
                             <Button variant="secondary" size="sm" onClick={handleCopyInviteLink} className="text-xs">
                                 <LinkIcon className="w-3.5 h-3.5 mr-1" /> Copy Link
@@ -248,10 +416,10 @@ export const CandidateDetailPage: React.FC = () => {
                 </div>
 
                 {/* Sub-Navigation Tabs */}
-                <div className="max-w-6xl mx-auto flex gap-6 text-xs font-semibold mt-4 border-t border-slate-100 pt-3">
+                <div className="max-w-6xl mx-auto flex gap-6 text-xs font-semibold mt-4 border-t border-slate-100 pt-3 overflow-x-auto">
                     <button
                         onClick={() => setActiveTab('overview')}
-                        className={`pb-2 border-b-2 transition-colors ${
+                        className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
                             activeTab === 'overview' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
                         }`}
                     >
@@ -259,7 +427,7 @@ export const CandidateDetailPage: React.FC = () => {
                     </button>
                     <button
                         onClick={() => setActiveTab('rounds')}
-                        className={`pb-2 border-b-2 transition-colors ${
+                        className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
                             activeTab === 'rounds' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
                         }`}
                     >
@@ -267,7 +435,7 @@ export const CandidateDetailPage: React.FC = () => {
                     </button>
                     <button
                         onClick={() => setActiveTab('proctoring')}
-                        className={`pb-2 border-b-2 transition-colors ${
+                        className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
                             activeTab === 'proctoring' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
                         }`}
                     >
@@ -275,7 +443,7 @@ export const CandidateDetailPage: React.FC = () => {
                     </button>
                     <button
                         onClick={() => setActiveTab('timeline')}
-                        className={`pb-2 border-b-2 transition-colors ${
+                        className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
                             activeTab === 'timeline' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
                         }`}
                     >
@@ -283,11 +451,35 @@ export const CandidateDetailPage: React.FC = () => {
                     </button>
                     <button
                         onClick={() => setActiveTab('decision')}
-                        className={`pb-2 border-b-2 transition-colors ${
+                        className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
                             activeTab === 'decision' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
                         }`}
                     >
                         Screening & HR Decision
+                    </button>
+                    <button
+                        onClick={() => setActiveTab('offers')}
+                        className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
+                            activeTab === 'offers' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                    >
+                        Offers & Contract ({offers.length})
+                    </button>
+                    <button
+                        onClick={() => setActiveTab('documents')}
+                        className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
+                            activeTab === 'documents' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                    >
+                        Compliance & Docs ({documents.length})
+                    </button>
+                    <button
+                        onClick={() => setActiveTab('onboarding')}
+                        className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
+                            activeTab === 'onboarding' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                    >
+                        Onboarding ({onboarding ? `${onboarding.progressPercentage}%` : 'Pending'})
                     </button>
                 </div>
             </div>
@@ -507,7 +699,341 @@ export const CandidateDetailPage: React.FC = () => {
                         </div>
                     </div>
                 )}
+
+                {/* TAB 6: OFFERS & CONTRACT */}
+                {activeTab === 'offers' && (
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6 text-xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                    <Gift className="w-4 h-4 text-emerald-600" /> Employment & Internship Offers
+                                </h3>
+                                <p className="text-slate-500 text-[11px] mt-0.5">
+                                    Formal offer letters released to the candidate portal with legal signature timestamps.
+                                </p>
+                            </div>
+                            <Button 
+                                variant="primary" 
+                                size="sm" 
+                                onClick={() => {
+                                    setOfferPosition(candidate.assignedExamTitle ? `${candidate.assignedExamTitle} Specialist` : 'Software Engineer');
+                                    setShowOfferModal(true);
+                                }}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                                <Gift className="w-3.5 h-3.5 mr-1" /> Extend Official Offer
+                            </Button>
+                        </div>
+
+                        {offers.length === 0 ? (
+                            <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+                                <p className="text-slate-500 font-semibold">No offer letters generated yet.</p>
+                                <p className="text-slate-400 text-[11px]">Click "Extend Official Offer" to release a structured offer letter with digital acceptance tracking.</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-4">
+                                {offers.map(offer => (
+                                    <div key={offer.id} className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <h4 className="font-bold text-slate-900 text-sm">{offer.position}</h4>
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                        offer.status === 'ACCEPTED'
+                                                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                                            : offer.status === 'DECLINED'
+                                                            ? 'bg-red-100 text-red-800 border border-red-200'
+                                                            : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                                    }`}>
+                                                        {offer.status}
+                                                    </span>
+                                                </div>
+                                                <p className="text-slate-500 text-[11px] mt-0.5">
+                                                    Compensation: <span className="font-semibold text-slate-800">{offer.compensation}</span> • Start Date: {new Date(offer.startDate).toLocaleDateString()}
+                                                </p>
+                                            </div>
+                                            <span className="text-slate-400 text-[11px]">
+                                                Released: {new Date(offer.releasedAt).toLocaleDateString()}
+                                            </span>
+                                        </div>
+
+                                        {offer.electronicSignature && (
+                                            <div className="p-3 bg-white rounded-xl border border-slate-200 text-[11px] space-y-1">
+                                                <p className="font-semibold text-emerald-700 flex items-center gap-1">
+                                                    <Check className="w-3.5 h-3.5" /> Electronically Signed by {offer.electronicSignature.signerName}
+                                                </p>
+                                                <p className="text-slate-500">
+                                                    Timestamp: {new Date(offer.electronicSignature.signedAt).toLocaleString()} • Response: {offer.status}
+                                                </p>
+                                                {offer.responseComments && (
+                                                    <p className="text-slate-600 italic">"{offer.responseComments}"</p>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* TAB 7: COMPLIANCE & DOCUMENTS */}
+                {activeTab === 'documents' && (
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6 text-xs">
+                        <div>
+                            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                <FileCheck2 className="w-4 h-4 text-blue-600" /> Compliance & Verification Documents
+                            </h3>
+                            <p className="text-slate-500 text-[11px] mt-0.5">
+                                Review uploaded academic credentials, government identification, and employer background verification files.
+                            </p>
+                        </div>
+
+                        {documents.length === 0 ? (
+                            <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+                                <p className="text-slate-500 font-semibold">No candidate documents uploaded yet.</p>
+                                <p className="text-slate-400 text-[11px]">Candidate has not submitted required credentials in their Candidate Portal.</p>
+                            </div>
+                        ) : (
+                            <div className="divide-y divide-slate-100">
+                                {documents.map(doc => (
+                                    <div key={doc.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                        <div className="space-y-1">
+                                            <div className="flex items-center gap-2">
+                                                <h4 className="font-bold text-slate-900">{doc.title}</h4>
+                                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                                    doc.status === 'VERIFIED'
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : doc.status === 'REJECTED'
+                                                        ? 'bg-red-100 text-red-800'
+                                                        : doc.status === 'UPLOADED' || (doc.status as string) === 'UNDER_REVIEW'
+                                                        ? 'bg-amber-100 text-amber-800'
+                                                        : 'bg-slate-100 text-slate-600'
+                                                }`}>
+                                                    {doc.status}
+                                                </span>
+                                            </div>
+                                            <p className="text-[11px] text-slate-500">
+                                                Type: {doc.documentType} {doc.fileName && `• File: ${doc.fileName}`} {doc.uploadedAt && `• Uploaded: ${new Date(doc.uploadedAt).toLocaleDateString()}`}
+                                            </p>
+                                            {doc.reviewerRemarks && (
+                                                <p className="text-[11px] text-red-600 font-medium">Review Remarks: {doc.reviewerRemarks}</p>
+                                            )}
+                                        </div>
+
+                                        <div className="flex items-center gap-2">
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() => handleReviewDocument(doc.id, 'REJECTED')}
+                                                disabled={isProcessing}
+                                                className="text-red-700 border-red-200 hover:bg-red-50 text-[11px]"
+                                            >
+                                                <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
+                                            </Button>
+                                            <Button
+                                                variant="primary"
+                                                size="sm"
+                                                onClick={() => handleReviewDocument(doc.id, 'VERIFIED')}
+                                                disabled={isProcessing}
+                                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px]"
+                                            >
+                                                <Check className="w-3.5 h-3.5 mr-1" /> Verify & Approve
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* TAB 8: ONBOARDING PROGRESS */}
+                {activeTab === 'onboarding' && (
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6 text-xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                    <CheckSquare className="w-4 h-4 text-blue-600" /> Day-1 Onboarding Readiness
+                                </h3>
+                                <p className="text-slate-500 text-[11px] mt-0.5">
+                                    Induction checklist, IT credentials, and final organizational clearance.
+                                </p>
+                            </div>
+                            {onboarding && onboarding.status !== 'COMPLETED' && (
+                                <Button
+                                    variant="primary"
+                                    size="sm"
+                                    onClick={handleCompleteOnboarding}
+                                    disabled={isProcessing}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                >
+                                    <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Mark Onboarding 100% Complete
+                                </Button>
+                            )}
+                        </div>
+
+                        {!onboarding ? (
+                            <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+                                <p className="text-slate-500 font-semibold">Onboarding case not yet initialized.</p>
+                                <p className="text-slate-400 text-[11px]">Onboarding checklist is created automatically when candidate accepts their official offer.</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-6">
+                                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                    <div>
+                                        <p className="font-bold text-slate-900 text-sm">Role: {onboarding.role}</p>
+                                        <p className="text-slate-500 text-[11px] mt-0.5">
+                                            Joining Date: {new Date(onboarding.joiningDate).toLocaleDateString()} • Mentor: {onboarding.assignedMentorName} ({onboarding.assignedMentorEmail})
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-3">
+                                        <div className="text-right">
+                                            <span className="text-[10px] text-slate-400 uppercase font-semibold">Readiness</span>
+                                            <p className="font-bold text-blue-600 text-base">{onboarding.progressPercentage}%</p>
+                                        </div>
+                                        <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                                            onboarding.status === 'COMPLETED'
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : 'bg-blue-100 text-blue-800'
+                                        }`}>
+                                            {onboarding.status}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-3">
+                                    <h4 className="font-bold text-slate-800">Induction Checklist Tasks</h4>
+                                    <div className="divide-y divide-slate-100">
+                                        {(onboarding.tasks || []).map(task => (
+                                            <div key={task.id} className="py-2.5 flex items-center justify-between">
+                                                <div className="flex items-center gap-2.5">
+                                                    <span className={`w-4 h-4 rounded flex items-center justify-center text-[10px] font-bold ${
+                                                        task.isCompleted ? 'bg-emerald-600 text-white' : 'border border-slate-300'
+                                                    }`}>
+                                                        {task.isCompleted ? '✓' : ''}
+                                                    </span>
+                                                    <span className={`text-slate-800 ${task.isCompleted ? 'line-through text-slate-400' : ''}`}>
+                                                        {task.title}
+                                                    </span>
+                                                </div>
+                                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                                    {task.category}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
             </main>
+
+            {/* EXTEND OFFICIAL OFFER MODAL */}
+            {showOfferModal && (
+                <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                                <Gift className="w-5 h-5 text-emerald-600" /> Extend Official Offer
+                            </h3>
+                            <button onClick={() => setShowOfferModal(false)} className="text-slate-400 hover:text-slate-700">✕</button>
+                        </div>
+
+                        <form onSubmit={handleReleaseOfferSubmit} className="space-y-3.5 text-xs">
+                            <div>
+                                <label className="block font-semibold text-slate-700 mb-1">Designation / Role *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={offerPosition}
+                                    onChange={e => setOfferPosition(e.target.value)}
+                                    placeholder="e.g. Senior Backend Engineer / AI Research Intern"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Compensation / Package *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={offerCompensation}
+                                        onChange={e => setOfferCompensation(e.target.value)}
+                                        placeholder="e.g. ₹14,00,000 / year"
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Department</label>
+                                    <input
+                                        type="text"
+                                        value={offerDepartment}
+                                        onChange={e => setOfferDepartment(e.target.value)}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Start Date</label>
+                                    <input
+                                        type="date"
+                                        value={offerStartDate}
+                                        onChange={e => setOfferStartDate(e.target.value)}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Acceptance Deadline</label>
+                                    <input
+                                        type="date"
+                                        value={offerDeadline}
+                                        onChange={e => setOfferDeadline(e.target.value)}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Work Mode</label>
+                                    <select
+                                        value={offerWorkMode}
+                                        onChange={e => setOfferWorkMode(e.target.value as any)}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                                    >
+                                        <option value="HYBRID">Hybrid</option>
+                                        <option value="REMOTE">Remote</option>
+                                        <option value="ON_SITE">On-site</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block font-semibold text-slate-700 mb-1">Location</label>
+                                    <input
+                                        type="text"
+                                        value={offerWorkLocation}
+                                        onChange={e => setOfferWorkLocation(e.target.value)}
+                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                                <Button variant="secondary" size="sm" type="button" onClick={() => setShowOfferModal(false)}>
+                                    Cancel
+                                </Button>
+                                <Button variant="primary" size="sm" type="submit" disabled={isProcessing} className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                                    Release & Send Offer
+                                </Button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

@@ -40,6 +40,7 @@ import { audioGuardService } from '../services/audioGuardService';
 import { examIntegrityRuleEngine } from '../services/examIntegrityRuleEngine';
 import { examEvaluationService } from '../services/examEvaluationService';
 import { CameraDeviceInfo } from '../services/visionGuardService';
+import { companyCandidateIntegrationService } from '../services/companyCandidateIntegrationService';
 
 export const ExamInterface: React.FC = () => {
   const navigate = useNavigate();
@@ -174,6 +175,15 @@ export const ExamInterface: React.FC = () => {
 
         // Start FocusGuard & AudioGuard
         focusGuardService.start(handleSecurityIncident);
+
+        // Authoritative Real-Time Integration: Mark Exam In Progress across Company & Candidate Portal
+        companyCandidateIntegrationService.onExamStarted({
+          token: token || invitation.token,
+          candidateId,
+          candidateEmail,
+          examId: examObj.id,
+          organizationId: attempt.organizationId || examObj.organizationId || 'heal_bharat'
+        }).catch(syncErr => console.warn("Real-time exam start sync deferred:", syncErr));
 
         setIsLoadingAttempt(false);
       } catch (err) {
@@ -434,16 +444,36 @@ export const ExamInterface: React.FC = () => {
       // 2. Execute Real Deterministic Evaluation
       const report = await examEvaluationService.evaluateAttempt(activeAttempt, exam);
 
-      // 3. Mark attempt finalized in Firestore
+      // 3. Authoritative Real-Time Integration: Save result (isPublished: false), update directory & portal assignment
+      const timeSpent = Math.max(1, Math.round(((exam.durationMinutes * 60) - timeLeft) / 60));
+      await companyCandidateIntegrationService.onExamSubmitted({
+        attemptId: activeAttempt.attemptId,
+        token: token || activeAttempt.token,
+        candidateId,
+        candidateEmail,
+        candidateName,
+        examId: exam.id,
+        examTitle: exam.title,
+        organizationId: activeAttempt.organizationId || exam.organizationId || 'heal_bharat',
+        score: report.score,
+        percentage: report.percentage,
+        status: report.status as any,
+        cheatScore: report.cheatScore,
+        breakdown: { mcq: report.percentage, coding: 0 },
+        roundScores: report.roundScores,
+        timeTakenMinutes: timeSpent
+      });
+
+      // 4. Mark attempt finalized in Firestore
       await db.updateExamAttempt(activeAttempt.attemptId, {
         status: 'SUBMITTED',
         submittedAt: new Date().toISOString()
       });
 
-      // 4. Release session lease
+      // 5. Release session lease
       await examSessionService.releaseSession();
 
-      // 5. Navigate to Finish Screen with report details
+      // 6. Navigate to Finish Screen with report details
       navigate('/finish', {
         state: {
           result: {

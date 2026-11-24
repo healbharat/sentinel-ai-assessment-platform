@@ -56,6 +56,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { HEAL_BHARAT_ORG_ID } from '../services/migrationService';
+import { companyCandidateIntegrationService } from '../services/companyCandidateIntegrationService';
 
 export const CandidatesPage: React.FC = () => {
     const navigate = useNavigate();
@@ -320,6 +321,24 @@ export const CandidatesPage: React.FC = () => {
                 instructions: inviteInstructions,
                 sendEmailNow: inviteSendEmail
             }, user?.name);
+
+            // 3. Authoritative Real-Time Data Integration: Link candidate portal assignment & tenant email
+            await companyCandidateIntegrationService.onAssessmentAssigned({
+                organizationId: tenantOrgId,
+                candidateId: cand.id,
+                candidateUid: cand.candidateUid,
+                candidateEmail: cand.email,
+                candidateName: cand.name,
+                candidatePhone: cand.phone,
+                examId: inviteExamId,
+                examTitle: examObj?.title || 'Proctored Assessment',
+                durationMinutes: examObj?.durationMinutes || 60,
+                token: invitation.token,
+                expiresAt: invitation.expiresAt,
+                attemptLimit: inviteAttemptLimit,
+                instructions: inviteInstructions,
+                actor: user?.name
+            }).catch(e => console.warn("Real-time assignment dispatch notice:", e));
 
             showToast(`Candidate added! ${emailResult.message}`);
             setShowInviteModal(false);
