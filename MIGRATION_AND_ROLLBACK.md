@@ -1,116 +1,51 @@
-# Sentinel AI: Multi-Tenant SaaS Migration & Rollback Guide
+# Sentinel AI — Migration, Continuity & Rollback Runbook
 
-## 1. Architectural Overview
-
-Sentinel AI has been expanded from an internal single-tenant platform into a **Public Multi-Organization SaaS Architecture** while strictly preserving all existing **Heal Bharat Services** operations, data, user accounts, and workflows.
-
-```
-+-----------------------------------------------------------------------------------+
-|                               SENTINEL AI PLATFORM                                |
-+-----------------------------------------------------------------------------------+
-                                         |
-            +----------------------------+----------------------------+
-            |                                                         |
-            v                                                         v
-+-------------------------------+                         +-------------------------+
-|    HEAL BHARAT SERVICES       |                         |  PUBLIC SAAS TENANTS    |
-|   (Internal HQ - Preserved)   |                         |  (Verified via Admin)   |
-+-------------------------------+                         +-------------------------+
-| - Tenant ID: org_heal_bharat  |                         | - Companies             |
-| - Status: APPROVED (Permanent)|                         | - Colleges & Unis       |
-| - Plan: INTERNAL_UNLIMITED    |                         | - Training Centers      |
-| - Role: SUPER_ADMIN           |                         | - Status: Review Gate   |
-| - Full Module Access          |                         | - Isolated Workspaces   |
-+-------------------------------+                         +-------------------------+
-```
+**Version:** 4.0.0 Production Pilot Baseline  
+**Target:** Sentinel AI Assessment Platform  
+**Live Site:** `https://assessment-platform-2bfc2.web.app`
 
 ---
 
-## 2. Preserved Heal Bharat Services Operations
+## 1. Migration History & Backward Compatibility
 
-* **Permanent Organization ID:** `org_heal_bharat`
-* **Super Admin Login:** `admin@sentinel.ai` / `password123`
-* **Entitlement Tier:** `INTERNAL_UNLIMITED` (No payment gates, no feature restrictions, no expiration)
-* **Automatic Fallback:** Any historical database records (exams, candidates, results, reviews, audit logs) created before the multi-tenant migration that lack an `organizationId` are automatically attributed to `org_heal_bharat`. They are completely hidden from all external organizations.
+### Preserved Subsystems & Data:
+1. **Heal Bharat Services Historical Records:** Pre-existing student records, results, questions, and subscriptions are mapped to `organizationId: 'org_heal_bharat'` via `services/migrationService.ts`.
+2. **Workday Recruitment System:** Applications, job requisitions, candidate stages, and interview slots remain fully functional with zero schema breaks.
+3. **Candidate Lifecycle Portal 360°:** Preserves existing accounts while introducing canonical linking to Firebase Auth UIDs.
 
----
-
-## 3. Multi-Tenant Onboarding Flow
-
-1. **Public Registration (`/register`):**
-   * Company (`COMPANY`), College (`COLLEGE`), or Training Center (`TRAINING_CENTER`).
-   * Captures entity name, official email, authorized representative, address, registration number, and proof link.
-   * Creates initial organization with status `PENDING_APPROVAL` (or `PENDING_EMAIL_VERIFICATION`).
-2. **Approval Gateway (`/organization-status`):**
-   * Unapproved or pending organizations are blocked from protected workspaces (`RequireAuth` gate).
-   * Displays status updates, support contact, and an interactive form to submit additional documents if requested.
-3. **Platform Super Admin Review (`/platform-admin`):**
-   * Exclusively accessible to `SUPER_ADMIN`.
-   * Real-time metrics across all registered organizations.
-   * Actions: **Approve**, **Reject**, **Request More Info**, **Suspend**, **Reactivate**, and **Assign Plan**.
-4. **Approved Workspace (`/dashboard`):**
-   * Once approved, the organization gains independent access to the Sentinel assessment engine.
-   * Navigation and terminology dynamically adapt to the sector (Company, College, or Training Center).
+### Backward Compatibility Guarantees:
+- Legacy invitations referencing raw email strings automatically link to the student's canonical UID upon login or registration.
+- Firestore schema writes strictly sanitize objects using `DatabaseService.sanitize()` to ensure backward and forward compatibility without throwing `undefined` field errors.
 
 ---
 
-## 4. Production Deployment Steps
+## 2. Emergency Rollback Procedures
 
-### Step 1: Deploy Firestore Security Rules
-Ensure strict tenant isolation rules are deployed:
+If an unexpected critical issue occurs post-deployment:
+
+### Scenario A: Rollback Frontend Build on Firebase Hosting
+To roll back to the previously deployed stable release without rebuilding code:
 ```bash
-firebase deploy --only firestore:rules
+# List previous deployment versions
+firebase hosting:releases:list --site assessment-platform-2bfc2
+
+# Rollback to previous known good release channel
+firebase hosting:clone assessment-platform-2bfc2:<PREVIOUS_RELEASE_ID> assessment-platform-2bfc2:live
 ```
 
-### Step 2: Deploy Storage Security Rules
-Ensure private company vault and candidate proctoring storage rules are deployed:
+### Scenario B: Git Branch Rollback
+If code changes need to be reverted:
 ```bash
-firebase deploy --only storage
-```
-
-### Step 3: Build & Deploy Frontend Application
-```bash
+# Return to previous commit on main
+git checkout main
+git reset --hard a174d23
 npm run build
 firebase deploy --only hosting
 ```
 
 ---
 
-## 5. Database Backup Instructions
+## 3. Disaster Recovery & Data Protection
 
-Prior to any live schema migration or data operation on production Firebase:
-
-### Using Google Cloud CLI / Firestore Export
-```bash
-gcloud firestore export gs://[YOUR_BACKUP_BUCKET]/sentinel-ai-backups/$(date +%Y-%m-%d) \
-    --project=assessment-platform-2bfc2
-```
-
-### Automated Collections Snapshot
-The application includes `services/migrationService.ts` which runs non-destructively:
-* It checks if `org_heal_bharat` exists; if not, it creates it using `setDoc`.
-* It updates the user `admin` with `organizationId: 'org_heal_bharat'` without deleting any other fields.
-
----
-
-## 6. Rollback Procedure
-
-If you ever need to revert to the single-tenant internal version:
-
-1. **Codebase Rollback:**
-   ```bash
-   git checkout main
-   npm run build
-   firebase deploy --only hosting
-   ```
-
-2. **Firestore Rules Rollback:**
-   Restore previous permissive rules if needed:
-   ```bash
-   git checkout HEAD~1 firestore.rules storage.rules
-   firebase deploy --only firestore:rules,storage
-   ```
-
-3. **Data Safety Assurance:**
-   * No existing collections were dropped or altered destructively.
-   * External tenant records reside alongside existing collections with distinct `organizationId` tags (`org_*`), meaning internal data remains intact and untouched.
+- **Production Collection Guardrail:** Cloud Firestore collections (`users`, `organizations`, `candidates`, `results`, `exams`, `applications`) must NEVER be dropped, truncated, or overwritten.
+- **Client Cache Fallback:** Local storage caching (`setCachedCandidateProfile`) ensures that temporary network disconnects or transient Firestore permissions errors do not block candidates from accessing their portal or exam session.

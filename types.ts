@@ -13,7 +13,7 @@ export type OrganizationStatus =
   | 'ON_HOLD';
 
 export type OrganizationType = 'COMPANY' | 'COLLEGE' | 'TRAINING_CENTER' | 'INTERNAL';
-export type OrganizationPlan = 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE' | 'INTERNAL_UNLIMITED' | 'ENTERPRISE_YEARLY';
+export type OrganizationPlan = 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE' | 'INTERNAL_UNLIMITED' | 'CONTROLLED_PILOT' | 'ENTERPRISE_YEARLY';
 
 export interface PaymentDetails {
   referenceId: string;

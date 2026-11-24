@@ -57,6 +57,7 @@ import { CandidateLoginPage } from './pages/candidate/CandidateLoginPage';
 import { CandidateForgotPasswordPage } from './pages/candidate/CandidateForgotPasswordPage';
 import { CandidateVerifyEmailPage } from './pages/candidate/CandidateVerifyEmailPage';
 import { CandidateDashboardPage } from './pages/candidate/CandidateDashboardPage';
+import { PilotCompanyOnboardingWizard } from './components/onboarding/PilotCompanyOnboardingWizard';
 
 const App: React.FC = () => {
   return (
@@ -90,8 +91,20 @@ const App: React.FC = () => {
                 <Route path="/candidate/forgot-password" element={<CandidateForgotPasswordPage />} />
                 <Route path="/candidate/verify-email" element={<CandidateVerifyEmailPage />} />
                 <Route path="/candidate/dashboard" element={<RequireCandidateAuth><CandidateDashboardPage /></RequireCandidateAuth>} />
+                <Route path="/candidate/assessments" element={<Navigate to="/candidate/dashboard?tab=assessments" replace />} />
                 <Route path="/candidate/results" element={<Navigate to="/candidate/dashboard?tab=results" replace />} />
+                <Route path="/candidate/applications" element={<Navigate to="/candidate/dashboard?tab=applications" replace />} />
+                <Route path="/candidate/interviews" element={<Navigate to="/candidate/dashboard?tab=interviews" replace />} />
+                <Route path="/candidate/offers" element={<Navigate to="/candidate/dashboard?tab=offers" replace />} />
+                <Route path="/candidate/documents" element={<Navigate to="/candidate/dashboard?tab=documents" replace />} />
+                <Route path="/candidate/onboarding" element={<Navigate to="/candidate/dashboard?tab=onboarding" replace />} />
+                <Route path="/candidate/notifications" element={<Navigate to="/candidate/dashboard?tab=notifications" replace />} />
+                <Route path="/candidate/profile" element={<Navigate to="/candidate/dashboard?tab=profile" replace />} />
+                <Route path="/candidate/support" element={<Navigate to="/candidate/dashboard?tab=support" replace />} />
                 <Route path="/candidate" element={<Navigate to="/candidate/dashboard" replace />} />
+
+                {/* Pilot Company Onboarding Wizard */}
+                <Route path="/onboarding-wizard" element={<RequireAuth><PilotCompanyOnboardingWizard /></RequireAuth>} />
 
               {/* Dedicated Super Admin 360° Authentication Routes */}
               <Route path="/admin/login" element={<AdminLoginPage />} />

@@ -25,7 +25,8 @@ import {
     ChevronRight,
     Search,
     Bell,
-    ExternalLink
+    ExternalLink,
+    Sparkles
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { HEAL_BHARAT_ORG_ID, HEAL_BHARAT_ORG_NAME } from '../services/migrationService';
@@ -99,6 +100,7 @@ export const DashboardLayout: React.FC = () => {
                 { label: 'Question Bank', path: '/question-bank', icon: Database },
                 { label: 'Feedback', path: '/reviews', icon: MessageSquare },
                 { label: 'Audit Logs', path: '/audit-logs', icon: ShieldAlert },
+                { label: 'Setup Wizard', path: '/onboarding-wizard', icon: Sparkles },
                 { label: 'Settings', path: '/settings', icon: Settings }
             );
         }
