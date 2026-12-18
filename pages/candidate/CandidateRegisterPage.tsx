@@ -171,12 +171,6 @@ export const CandidateRegisterPage: React.FC = () => {
                     </Link>
 
                     <div className="flex items-center gap-4 text-xs text-slate-600">
-                        <Link
-                            to="/login"
-                            className="hidden sm:inline-block text-slate-500 hover:text-slate-800 font-medium"
-                        >
-                            Organization sign in
-                        </Link>
                         <div className="flex items-center gap-1.5">
                             <span className="hidden sm:inline">Already have an account?</span>
                             <Link

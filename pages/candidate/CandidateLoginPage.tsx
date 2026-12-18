@@ -144,12 +144,6 @@ export const CandidateLoginPage: React.FC = () => {
                     </Link>
 
                     <div className="flex items-center gap-4 text-xs font-medium text-slate-600">
-                        <Link
-                            to="/login"
-                            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors"
-                        >
-                            Organization Sign In
-                        </Link>
                         <div className="flex items-center gap-1.5">
                             <span className="hidden sm:inline">New candidate?</span>
                             <Link
@@ -344,24 +338,16 @@ export const CandidateLoginPage: React.FC = () => {
                             </Button>
                         </form>
 
-                        <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-                            <div>
-                                <p className="text-xs text-slate-500">
-                                    Don&apos;t have a candidate account?
-                                </p>
+                        <div className="mt-8 pt-6 border-t border-slate-100 text-center">
+                            <p className="text-xs text-slate-500">
+                                Don&apos;t have a candidate account?{' '}
                                 <Link
                                     to="/candidate/register"
-                                    className="text-xs font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 mt-0.5 hover:underline"
+                                    className="font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 hover:underline"
                                 >
                                     Create your Candidate Account <ArrowRight className="w-3.5 h-3.5" />
                                 </Link>
-                            </div>
-                            <Link
-                                to="/login"
-                                className="text-[11px] font-semibold text-slate-500 hover:text-blue-600 transition-colors shrink-0"
-                            >
-                                Organization Sign In →
-                            </Link>
+                            </p>
                         </div>
                     </div>
                 </div>
