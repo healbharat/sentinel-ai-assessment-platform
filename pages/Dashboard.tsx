@@ -33,12 +33,12 @@ import {
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-const DashboardCard: React.FC<{ 
-  title: string; 
-  value: string; 
-  sub: string; 
-  icon: React.ReactNode; 
-  trend?: 'up' | 'down'; 
+const DashboardCard: React.FC<{
+  title: string;
+  value: string;
+  sub: string;
+  icon: React.ReactNode;
+  trend?: 'up' | 'down';
 }> = ({ title, value, sub, icon, trend }) => (
   <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs hover:border-slate-300 transition-all">
     <div className="flex justify-between items-start">
@@ -51,9 +51,8 @@ const DashboardCard: React.FC<{
       </div>
     </div>
     <div className="mt-3 flex items-center text-xs">
-      <span className={`font-semibold px-2 py-0.5 rounded ${
-        trend === 'up' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-      }`}>
+      <span className={`font-semibold px-2 py-0.5 rounded ${trend === 'up' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+        }`}>
         {trend === 'up' ? '↑' : '↓'} {sub}
       </span>
       <span className="text-slate-400 ml-2">vs previous period</span>
@@ -80,7 +79,7 @@ export const Dashboard: React.FC = () => {
       questions: 0
     }
   });
-  
+
   const [funnelData, setFunnelData] = useState<any[]>([]);
   const [performanceData, setPerformanceData] = useState<any[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -143,7 +142,7 @@ export const Dashboard: React.FC = () => {
       setPerformanceData([
         { name: 'Technical', score: avgMcq || 78 },
         { name: 'Coding', score: avgCoding || 84 },
-        { name: 'Aptitude', score: Math.round((avgMcq || 75) * 0.9) }, 
+        { name: 'Aptitude', score: Math.round((avgMcq || 75) * 0.9) },
         { name: 'Behavioral', score: 82 }
       ]);
 
@@ -311,7 +310,7 @@ export const Dashboard: React.FC = () => {
     );
   }
 
-  const filteredResults = results.filter(r => 
+  const filteredResults = results.filter(r =>
     !searchFilter ||
     (r.candidateName && r.candidateName.toLowerCase().includes(searchFilter.toLowerCase())) ||
     (r.candidateEmail && r.candidateEmail.toLowerCase().includes(searchFilter.toLowerCase())) ||
@@ -331,18 +330,18 @@ export const Dashboard: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <Button 
-            variant="secondary" 
-            size="sm" 
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={onStartTest}
             className="text-xs"
           >
             <Play className="w-3.5 h-3.5 text-blue-600" />
             <span>Launch Exam Demo</span>
           </Button>
-          <Button 
-            variant="primary" 
-            size="sm" 
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => navigate('/create-assessment')}
             className="text-xs"
           >
@@ -399,33 +398,33 @@ export const Dashboard: React.FC = () => {
 
         {/* KPI Cards Row */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <DashboardCard 
-            title="Total Candidates" 
-            value={stats.totalCandidates.toString()} 
-            sub="Active" 
-            trend="up" 
-            icon={<Users className="w-5 h-5 text-blue-600" />} 
+          <DashboardCard
+            title="Total Candidates"
+            value={stats.totalCandidates.toString()}
+            sub="Active"
+            trend="up"
+            icon={<Users className="w-5 h-5 text-blue-600" />}
           />
-          <DashboardCard 
-            title="Proctoring Risk Rate" 
-            value={`${stats.avgCheatScore}%`} 
-            sub="Low Risk" 
-            trend="down" 
-            icon={<AlertTriangle className="w-5 h-5 text-amber-600" />} 
+          <DashboardCard
+            title="Proctoring Risk Rate"
+            value={`${stats.avgCheatScore}%`}
+            sub="Low Risk"
+            trend="down"
+            icon={<AlertTriangle className="w-5 h-5 text-amber-600" />}
           />
-          <DashboardCard 
-            title="Average Skill Score" 
-            value={`${stats.avgScore} / 100`} 
-            sub="Standardized" 
-            trend="up" 
-            icon={<BrainCircuit className="w-5 h-5 text-purple-600" />} 
+          <DashboardCard
+            title="Average Skill Score"
+            value={`${stats.avgScore} / 100`}
+            sub="Standardized"
+            trend="up"
+            icon={<BrainCircuit className="w-5 h-5 text-purple-600" />}
           />
-          <DashboardCard 
-            title="Evaluation Velocity" 
-            value={stats.totalCandidates > 0 ? '4 Days' : 'Same-Day'} 
-            sub="Automated" 
-            trend="up" 
-            icon={<TrendingUp className="w-5 h-5 text-teal-600" />} 
+          <DashboardCard
+            title="Evaluation Velocity"
+            value={stats.totalCandidates > 0 ? '4 Days' : 'Same-Day'}
+            sub="Automated"
+            trend="up"
+            icon={<TrendingUp className="w-5 h-5 text-teal-600" />}
           />
         </div>
 
@@ -503,12 +502,12 @@ export const Dashboard: React.FC = () => {
             <div className="flex items-center gap-2.5 w-full sm:w-auto">
               <div className="relative flex-1 sm:flex-none">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   value={searchFilter}
                   onChange={(e) => setSearchFilter(e.target.value)}
-                  placeholder="Search candidate..." 
-                  className="w-full sm:w-60 pl-9 pr-3.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                  placeholder="Search candidate..."
+                  className="w-full sm:w-60 pl-9 pr-3.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
@@ -583,20 +582,18 @@ export const Dashboard: React.FC = () => {
                         <span className="text-slate-400 text-[11px]"> / 100</span>
                       </td>
                       <td className="px-5 py-3.5">
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${
-                          c.cheatScore < 20 ? 'bg-emerald-50 text-emerald-700' :
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${c.cheatScore < 20 ? 'bg-emerald-50 text-emerald-700' :
                           c.cheatScore < 50 ? 'bg-amber-50 text-amber-800' :
-                          'bg-red-50 text-red-700'
-                        }`}>
+                            'bg-red-50 text-red-700'
+                          }`}>
                           {c.cheatScore}% Risk
                         </span>
                       </td>
                       <td className="px-5 py-3.5">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold ${
-                          c.status === 'Selected' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold ${c.status === 'Selected' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
                           c.status === 'Shortlisted' ? 'bg-blue-50 text-blue-700 border border-blue-200' :
-                          'bg-slate-100 text-slate-700'
-                        }`}>
+                            'bg-slate-100 text-slate-700'
+                          }`}>
                           {c.status || 'Under Review'}
                         </span>
                       </td>

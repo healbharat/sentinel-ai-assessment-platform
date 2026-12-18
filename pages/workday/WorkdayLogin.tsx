@@ -132,25 +132,6 @@ export const WorkdayLogin: React.FC = () => {
                             <span>{error}</span>
                         </div>
                     )}
-
-                    {!isSignup && (
-                        <div className="mb-5 p-3 rounded-xl bg-blue-50/80 border border-blue-200/80 flex items-center justify-between text-xs">
-                            <div className="flex items-center gap-2 text-slate-700">
-                                <ShieldCheck className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                                <span>Super Admin: <code className="font-semibold text-blue-700">admin@sentinel.ai</code></span>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setEmail('admin@sentinel.ai');
-                                    setPassword('password123');
-                                }}
-                                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 bg-white hover:bg-blue-100/60 px-2.5 py-1 rounded-md border border-blue-200 shadow-2xs transition-colors cursor-pointer"
-                            >
-                                Auto-fill
-                            </button>
-                        </div>
-                    )}
                     
                     <form className="space-y-4" onSubmit={handleSubmit}>
                         {isSignup && (
