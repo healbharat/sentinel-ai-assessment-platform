@@ -7,18 +7,29 @@ import { Camera, AlertTriangle, Eye, ShieldCheck, Smartphone, EyeOff, Users, Lap
 import { visionGuardService, CameraDeviceInfo } from '../services/visionGuardService';
 import { ExamSecurityIncident } from '../types';
 
+export interface ProctorTelemetry {
+  facePresent: boolean;
+  phoneDetected: boolean;
+  multipleFaces: boolean;
+  cameraCovered: boolean;
+  liveStatus: string;
+  streamError: boolean;
+}
+
 interface ProctorCamProps {
   isActive: boolean;
   cheatScore: number;
   onIncident?: (incident: Omit<ExamSecurityIncident, 'incidentId' | 'attemptId' | 'candidateId' | 'organizationId' | 'timestamp'> & { message: string }) => void;
   onCameraReady?: (info: CameraDeviceInfo) => void;
+  onTelemetry?: (telemetry: ProctorTelemetry) => void;
 }
 
 export const ProctorCam: React.FC<ProctorCamProps> = ({ 
   isActive, 
   cheatScore, 
   onIncident,
-  onCameraReady 
+  onCameraReady,
+  onTelemetry
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [streamError, setStreamError] = useState(false);
@@ -90,16 +101,27 @@ export const ProctorCam: React.FC<ProctorCamProps> = ({
         setPhoneAlert(result.phoneDetected);
 
         // Update real status indicator
+        let statusText = "VisionGuard Verified";
         if (result.phoneDetected) {
-          setLiveStatus("WARNING: Phone in Frame");
+          statusText = "WARNING: Phone in Frame";
         } else if (!result.facePresent) {
-          setLiveStatus("Face Not Visible");
+          statusText = "Face Not Visible";
         } else if (result.multipleFaces) {
-          setLiveStatus("Multiple People Detected");
+          statusText = "Multiple People Detected";
         } else if (result.cameraCovered) {
-          setLiveStatus("Camera Lens Covered");
-        } else {
-          setLiveStatus("VisionGuard Verified");
+          statusText = "Camera Lens Covered";
+        }
+        setLiveStatus(statusText);
+
+        if (onTelemetry) {
+          onTelemetry({
+            facePresent: result.facePresent,
+            phoneDetected: result.phoneDetected,
+            multipleFaces: result.multipleFaces,
+            cameraCovered: result.cameraCovered,
+            liveStatus: statusText,
+            streamError: false
+          });
         }
 
         // Trigger real incident alert if detected
@@ -118,8 +140,8 @@ export const ProctorCam: React.FC<ProctorCamProps> = ({
     return 'border-emerald-500';
   };
 
-  return (
-    <div className={`relative w-48 h-36 bg-slate-900 rounded-xl overflow-hidden border-2 shadow-md transition-colors ${getBorderColor()}`}>
+    return (
+    <div className={`relative w-full h-44 bg-slate-900 rounded-xl overflow-hidden border-2 shadow-md transition-colors ${getBorderColor()}`}>
       {streamError ? (
         <div className="flex flex-col items-center justify-center h-full text-white bg-slate-950 p-2 text-center">
           <Camera className="w-6 h-6 mb-1 text-red-500" />

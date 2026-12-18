@@ -1033,7 +1033,7 @@ export const LandingPage: React.FC = () => {
                                 <li><span className="text-slate-500">Terms of Service</span></li>
                                 <li><span className="text-slate-500">Tenant Isolation Policy</span></li>
                                 <li><span className="text-slate-500">Proctoring Transparency</span></li>
-                                <li><a href="mailto:support@sentinel-ai.com" className="hover:text-indigo-600 transition-colors">support@sentinel-ai.com</a></li>
+                                <li><a href="mailto:support.sentinelai@gmail.com" className="hover:text-indigo-600 transition-colors">support.sentinelai@gmail.com</a></li>
                             </ul>
                         </div>
                     </div>

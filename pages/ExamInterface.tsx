@@ -1,17 +1,19 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { ExamHeader } from '../components/ExamHeader';
-import { ProctorCam } from '../components/ProctorCam';
+import { ProctorCam, ProctorTelemetry } from '../components/ProctorCam';
 import { ExamWarningModal } from '../components/ExamWarningModal';
 import { CodeEditor } from '../components/CodeEditor';
 import { Button } from '../components/ui/Button';
 import { db } from '../services/db';
+import { createDemoExam, DEMO_EXAM_ID } from '../data/demoExam';
 import { 
   ChevronRight, 
   ChevronLeft, 
   Flag, 
   Code, 
   ShieldAlert, 
+  ShieldCheck,
   Maximize2, 
   BrainCircuit, 
   CheckCircle2, 
@@ -22,7 +24,12 @@ import {
   AlertTriangle,
   Send,
   X,
-  FileCheck2
+  FileCheck2,
+  Eye,
+  Smartphone,
+  Mic,
+  Monitor,
+  Activity
 } from 'lucide-react';
 import { 
   Exam, 
@@ -52,9 +59,13 @@ export const ExamInterface: React.FC = () => {
     examId, 
     token,
     isResuming,
+    isDemoMode,
+    organizationId: stateOrgId,
     preferredCameraId,
     cameraClassification
   } = location.state || {};
+
+  const activeAttemptRef = useRef<ExamAttemptState | null>(null);
 
   // Core Attempt & Exam State
   const [exam, setExam] = useState<Exam | null>(null);
@@ -83,8 +94,21 @@ export const ExamInterface: React.FC = () => {
   // Proctoring & Integrity
   const [cheatScore, setCheatScore] = useState<number>(0);
   const [activeWarning, setActiveWarning] = useState<ExamSecurityIncident | null>(null);
+  const [incidentLog, setIncidentLog] = useState<ExamSecurityIncident[]>([]);
+  const [proctorTelemetry, setProctorTelemetry] = useState<ProctorTelemetry>({
+    facePresent: true,
+    phoneDetected: false,
+    multipleFaces: false,
+    cameraCovered: false,
+    liveStatus: 'Initializing VisionGuard...',
+    streamError: false
+  });
+  const [audioSpikeActive, setAudioSpikeActive] = useState(false);
+  const [tabFocused, setTabFocused] = useState(true);
   const [cameraInfo, setCameraInfo] = useState<CameraDeviceInfo | null>(null);
-  const [isFullScreen, setIsFullScreen] = useState(false);
+  const [isFullScreen, setIsFullScreen] = useState<boolean>(
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  );
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [isFinalSubmitting, setIsFinalSubmitting] = useState(false);
 
@@ -100,23 +124,16 @@ export const ExamInterface: React.FC = () => {
       try {
         setIsLoadingAttempt(true);
 
-        // Fetch Exam Definition
+        // Fetch Exam Definition or Fallback to Full Client Demo Assessment
         let loadedExam: Exam | null = null;
-        if (examId) {
+        if (examId && examId !== DEMO_EXAM_ID) {
           loadedExam = await db.getExamById(examId);
         }
 
-        const durationMinutes = loadedExam?.durationMinutes || 60;
-        const examObj: Exam = loadedExam || {
-          id: examId || 'EXAM-DEFAULT',
-          title: 'Proctored Examination',
-          description: 'Official assessment session',
-          status: 'PUBLISHED',
-          questionCount: 0,
-          organizationId: 'heal_bharat',
-          durationMinutes,
-          rounds: []
-        };
+        const isDemo = Boolean(isDemoMode || !examId || examId === DEMO_EXAM_ID);
+        const demoFallback = createDemoExam(stateOrgId || 'heal_bharat');
+        const examObj: Exam = loadedExam || demoFallback;
+        const durationMinutes = examObj.durationMinutes || 30;
 
         const invitation = {
           id: `inv_${candidateId}_${examObj.id}`,
@@ -144,6 +161,7 @@ export const ExamInterface: React.FC = () => {
         if (!isMounted) return;
 
         setExam(examObj);
+        activeAttemptRef.current = attempt;
         setActiveAttempt(attempt);
         setCurrentRoundIndex(attempt.currentRoundIndex || 0);
         setCurrentQuestionIndex(attempt.currentQuestionIndex || 0);
@@ -169,7 +187,7 @@ export const ExamInterface: React.FC = () => {
           cameraClassification === 'BUILT_IN' ? 'Integrated Webcam' : 'Camera'
         );
 
-        if (!claim.success) {
+        if (!claim.success && !isDemo) {
           setSessionConflict(claim);
         }
 
@@ -253,21 +271,54 @@ export const ExamInterface: React.FC = () => {
     return () => clearInterval(timer);
   }, [isLoadingAttempt, activeAttempt, sessionConflict]);
 
+  // Real-time Fullscreen & Tab Focus Tracking
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullScreen(Boolean(document.fullscreenElement));
+    const syncFocus = () => setTabFocused(!document.hidden && document.hasFocus());
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('visibilitychange', syncFocus);
+    window.addEventListener('focus', syncFocus);
+    window.addEventListener('blur', syncFocus);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('visibilitychange', syncFocus);
+      window.removeEventListener('focus', syncFocus);
+      window.removeEventListener('blur', syncFocus);
+    };
+  }, []);
+
+  const handleToggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
   // Security Incident Callback (From VisionGuard, FocusGuard, AudioGuard)
   const handleSecurityIncident = useCallback((incidentData: any) => {
-    if (!activeAttempt) return;
+    const currentAttempt = activeAttemptRef.current || activeAttempt;
+    if (!currentAttempt) return;
 
     const incident: ExamSecurityIncident = {
       incidentId: `inc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      attemptId: activeAttempt.attemptId,
+      attemptId: currentAttempt.attemptId,
       candidateId,
-      organizationId: activeAttempt.organizationId,
+      organizationId: currentAttempt.organizationId,
       type: incidentData.type,
       severity: incidentData.severity || 'MEDIUM',
       message: incidentData.message || 'Proctoring advisory',
       metadata: incidentData.metadata,
       timestamp: new Date().toISOString()
     };
+
+    if (incident.type === 'AUDIO_SPIKE') {
+      setAudioSpikeActive(true);
+      setTimeout(() => setAudioSpikeActive(false), 4000);
+    }
+
+    // Add to real-time live detection feed
+    setIncidentLog(prev => [incident, ...prev].slice(0, 15));
 
     // Calculate score impact via rule engine
     const cheatDelta = examIntegrityRuleEngine.calculateCheatScore([incident]);
@@ -597,6 +648,30 @@ export const ExamInterface: React.FC = () => {
         isSubmitting={isFinalSubmitting}
       />
 
+      {/* Client Showcase Demo Mode Banner */}
+      {(isDemoMode || exam?.id === DEMO_EXAM_ID) && (
+        <div className="bg-blue-600 text-white px-4 py-2 text-xs font-medium flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 max-w-7xl mx-auto w-full justify-between">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-white/20 font-bold text-[10px] uppercase tracking-wider">
+                Live Client Demo
+              </span>
+              <span>
+                Multi-Round MCQs, Coding Sandbox &amp; Real-Time AI Proctoring (VisionGuard, Phone Detection, FocusGuard, AudioGuard) are active.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-[11px] font-semibold flex items-center gap-1 transition-colors shrink-0"
+            >
+              <Maximize2 className="w-3 h-3" />
+              <span>{isFullScreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 2. Main Work Area: Left (Question/Code) + Right (Palette & Proctor Cam) */}
       <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Question Interface (8 cols) */}
@@ -772,7 +847,111 @@ export const ExamInterface: React.FC = () => {
               cheatScore={cheatScore}
               onIncident={handleSecurityIncident}
               onCameraReady={handleCameraReady}
+              onTelemetry={setProctorTelemetry}
             />
+
+            {/* Live Multi-Sensor Proctoring Telemetry */}
+            <div className="pt-2 border-t border-slate-100 space-y-2.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-slate-600 flex items-center gap-1">
+                  <Activity className="w-3.5 h-3.5 text-blue-600" />
+                  Live Detections
+                </span>
+                <span className={`font-bold ${cheatScore > 50 ? 'text-red-600' : cheatScore > 20 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                  Trust: {Math.max(0, 100 - cheatScore)}%
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                {/* Vision / Face Sensor */}
+                <div className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 font-semibold ${
+                  proctorTelemetry.cameraCovered || proctorTelemetry.multipleFaces
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : !proctorTelemetry.facePresent
+                      ? 'bg-amber-50 border-amber-200 text-amber-700'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}>
+                  <Eye className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {proctorTelemetry.cameraCovered
+                      ? 'Lens Covered'
+                      : proctorTelemetry.multipleFaces
+                        ? 'Multi-Face'
+                        : !proctorTelemetry.facePresent
+                          ? 'Face Missing'
+                          : 'Face Verified'}
+                  </span>
+                </div>
+
+                {/* Object / Phone Sensor */}
+                <div className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 font-semibold ${
+                  proctorTelemetry.phoneDetected
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}>
+                  <Smartphone className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {proctorTelemetry.phoneDetected ? 'Phone Detected' : 'No Phone'}
+                  </span>
+                </div>
+
+                {/* FocusGuard / Tab Sensor */}
+                <div className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 font-semibold ${
+                  !tabFocused
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}>
+                  <Monitor className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {tabFocused ? 'Tab Focused' : 'Tab Unfocused'}
+                  </span>
+                </div>
+
+                {/* AudioGuard Sensor */}
+                <div className={`px-2 py-1.5 rounded-lg border flex items-center gap-1.5 font-semibold ${
+                  audioSpikeActive
+                    ? 'bg-amber-50 border-amber-200 text-amber-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}>
+                  <Mic className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {audioSpikeActive ? 'Voice Spike' : 'Audio Quiet'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Live Incident Event Feed */}
+              <div className="bg-slate-50 rounded-xl border border-slate-200/80 p-2.5">
+                <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                  <span>Real-Time Event Log</span>
+                  <span>{incidentLog.length} events</span>
+                </div>
+                {incidentLog.length === 0 ? (
+                  <p className="text-[11px] text-slate-400 flex items-center gap-1.5 py-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    All sensors active — no violations detected
+                  </p>
+                ) : (
+                  <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
+                    {incidentLog.map((inc) => (
+                      <div
+                        key={inc.incidentId}
+                        className="text-[10px] bg-white border border-slate-200 rounded-lg px-2 py-1 flex items-center justify-between gap-2"
+                      >
+                        <span className={`font-bold truncate ${
+                          inc.severity === 'HIGH' ? 'text-red-600' : inc.severity === 'MEDIUM' ? 'text-amber-600' : 'text-slate-700'
+                        }`}>
+                          {inc.type.replace(/_/g, ' ')}
+                        </span>
+                        <span className="text-slate-400 shrink-0">
+                          {new Date(inc.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* 2. Question Palette Grid */}

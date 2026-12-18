@@ -43,7 +43,7 @@ const DEFAULT_BRAND_COLOR = '#2563EB'; // Sentinel Blue
 export const buildResponsiveHtmlEmail = (payload: EmailTemplatePayload): string => {
     const brandColor = payload.brandColor || DEFAULT_BRAND_COLOR;
     const orgName = payload.organizationName || 'Sentinel AI Assessment Partner';
-    const supportEmail = payload.supportEmail || 'support@sentinelai.com';
+    const supportEmail = payload.supportEmail || 'support.sentinelai@gmail.com';
 
     const paragraphsHtml = payload.bodyParagraphs
         .map(p => `<p style="margin: 0 0 16px 0; font-size: 15px; line-height: 1.6; color: #334155;">${p}</p>`)

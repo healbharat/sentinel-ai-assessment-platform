@@ -581,7 +581,7 @@ app.post('/api/invitations/send-email', async (req, res) => {
             durationMinutes = 60,
             expiryDate,
             startUrl,
-            supportEmail = 'support@sentinel-ai.com'
+            supportEmail = 'support.sentinelai@gmail.com'
         } = req.body;
 
         if (!toEmail || !startUrl) {

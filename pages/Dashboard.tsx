@@ -9,6 +9,7 @@ import { CHART_DATA_PERFORMANCE, CHART_DATA_HIRING_FUNNEL, MOCK_CANDIDATES, MOCK
 import { useAuth } from '../contexts/AuthContext';
 import { useSettings } from '../contexts/SettingsContext';
 import { UserRole } from '../types';
+import { DEMO_EXAM_ID } from '../data/demoExam';
 import {
   Users,
   BrainCircuit,
@@ -271,8 +272,12 @@ export const Dashboard: React.FC = () => {
   const onStartTest = () => {
     navigate('/exam', {
       state: {
-        candidateName: user?.name || 'Admin Evaluator',
-        candidateId: user?.email || 'admin@demo.com'
+        isDemoMode: true,
+        examId: DEMO_EXAM_ID,
+        candidateName: user?.name || 'Client Evaluator',
+        candidateId: user?.email || 'demo@sentinel.ai',
+        candidateEmail: user?.email || 'demo@sentinel.ai',
+        organizationId: user?.organizationId || 'org_heal_bharat'
       }
     });
   };

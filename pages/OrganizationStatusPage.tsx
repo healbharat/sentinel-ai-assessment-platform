@@ -320,7 +320,7 @@ export const OrganizationStatusPage: React.FC = () => {
                                 </div>
                                 <div className="pt-2 text-center">
                                     <p className="text-xs text-slate-500 mb-3">
-                                        If you believe this is in error, contact support@sentinel-ai.com.
+                                        If you believe this is in error, contact <a href="mailto:support.sentinelai@gmail.com" className="text-blue-600 hover:underline font-medium">support.sentinelai@gmail.com</a>.
                                     </p>
                                     <button
                                         onClick={logout}

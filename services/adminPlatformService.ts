@@ -114,7 +114,7 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalSystemConfig = {
   dataRetentionDays: 180,
   gdprConsentRequired: true,
   gstRatePercentage: 18,
-  supportContactEmail: 'support@sentinel.ai',
+  supportContactEmail: 'support.sentinelai@gmail.com',
   activeAnnouncementBanner: {
     enabled: false,
     text: 'Platform maintenance scheduled for Saturday 02:00 AM IST.',
