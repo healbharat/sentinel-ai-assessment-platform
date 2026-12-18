@@ -68,6 +68,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         init();
     }, []);
 
+    // Real-time subscription to the authenticated user's organization
+    useEffect(() => {
+        if (!user) return;
+        const orgId = user.organizationId || HEAL_BHARAT_ORG_ID;
+        const unsubscribe = db.subscribeToOrganization(orgId, (liveOrg) => {
+            if (liveOrg) {
+                setOrganization(liveOrg);
+                setStoredOrganization(liveOrg);
+            } else if (user.role === UserRole.SUPER_ADMIN) {
+                setOrganization(HEAL_BHARAT_ORGANIZATION);
+                setStoredOrganization(HEAL_BHARAT_ORGANIZATION);
+            }
+        });
+        return () => unsubscribe();
+    }, [user?.id, user?.organizationId, user?.role]);
+
     const login = async (email: string, pass: string) => {
         setIsLoading(true);
         try {

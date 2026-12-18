@@ -650,6 +650,29 @@ class DatabaseService {
         });
     }
 
+    subscribeToOrganization(orgId: string, callback: (org: Organization | null) => void) {
+        if (!orgId) {
+            callback(null);
+            return () => {};
+        }
+        return onSnapshot(doc(db, COLS.ORGS, orgId), (snap) => {
+            if (snap.exists()) {
+                callback({ id: snap.id, ...snap.data() } as unknown as Organization);
+            } else if (orgId === HEAL_BHARAT_ORG_ID) {
+                callback(HEAL_BHARAT_ORGANIZATION);
+            } else {
+                callback(null);
+            }
+        }, (err) => {
+            console.error(`Error subscribing to org ${orgId}:`, err);
+            if (orgId === HEAL_BHARAT_ORG_ID) {
+                callback(HEAL_BHARAT_ORGANIZATION);
+            } else {
+                callback(null);
+            }
+        });
+    }
+
     // --- TASK SUBMISSIONS ---
     async addTaskSubmission(submission: TaskSubmission) {
         return this.add(COLS.TASK_SUBMISSIONS, submission);
