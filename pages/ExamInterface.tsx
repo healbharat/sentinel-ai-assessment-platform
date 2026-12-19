@@ -6,6 +6,7 @@ import { ProctorCam, ProctorTelemetry } from '../components/ProctorCam';
 import { ExamWarningModal } from '../components/ExamWarningModal';
 import type { CodingWorkspaceProps, ConsoleExecutionState } from '../components/CodingWorkspace';
 import { fetchVerifiedRuntimes, CODING_LANGUAGE_REGISTRY, CodingLanguageSpec } from '../services/codingRuntimeRegistry';
+import { runInBrowserPracticeSandbox, runVisiblePracticeTestCases } from '../services/browserPracticeRunner';
 
 const CodingWorkspace = React.lazy<React.ComponentType<CodingWorkspaceProps>>(() =>
   import('../components/CodingWorkspace').then(m => ({ default: m.CodingWorkspace }))
@@ -470,6 +471,45 @@ export const ExamInterface: React.FC = () => {
     const visibleTestCases = (currentQuestion.testCases || []).filter((tc: any) => !tc.isHidden && !tc.hidden);
 
     try {
+      if (!sandboxEnabled && mode !== 'SUBMIT') {
+        const effectiveCodingMode = exam?.codingMode === 'ENTERPRISE' ? 'ENTERPRISE' : 'STANDARD';
+        if (effectiveCodingMode === 'STANDARD') {
+          if (mode === 'CUSTOM_STDIN') {
+            const prac = await runInBrowserPracticeSandbox({
+              code: codeValue,
+              language: activeLanguage,
+              customInput
+            });
+            setExecutionState({
+              verdict: prac.verdict,
+              stdout: prac.stdout,
+              stderr: prac.stderr,
+              compileOutput: '',
+              exitCode: prac.exitCode,
+              runtimeMs: prac.runtimeMs,
+              testCaseResults: [],
+              message: prac.message
+            });
+          } else {
+            const prac = await runVisiblePracticeTestCases({
+              code: codeValue,
+              language: activeLanguage,
+              visibleTestCases
+            });
+            setExecutionState({
+              verdict: prac.verdict,
+              stdout: prac.stdout,
+              stderr: prac.stderr,
+              compileOutput: '',
+              runtimeMs: prac.runtimeMs,
+              testCaseResults: prac.testCaseResults,
+              message: prac.message
+            });
+          }
+          return;
+        }
+      }
+
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
       if (!idToken) {
         setExecutionState({
@@ -505,13 +545,21 @@ export const ExamInterface: React.FC = () => {
       const data = await resp.json().catch(() => ({}));
 
       if (resp.status === 503 || data.code === 'SANDBOX_DISABLED' || data.verdict === 'PENDING_EVALUATION') {
+        if (mode === 'SUBMIT' && data.submission) {
+          setCodingSubmissions(prev => ({
+            ...prev,
+            [currentQuestion.id]: [data.submission, ...(prev[currentQuestion.id] || [])]
+          }));
+        }
         setExecutionState({
           verdict: 'PENDING_EVALUATION',
           stdout: '',
           stderr: '',
           compileOutput: '',
           testCaseResults: [],
-          message: data.error || 'Execution worker unavailable. Your code is preserved and marked Pending Evaluation.'
+          message: mode === 'SUBMIT'
+            ? 'Source code submitted and saved for manual evaluator review (Pending Evaluation).'
+            : (data.error || 'Execution worker unavailable. Your code is preserved and marked Pending Evaluation.')
         });
         return;
       }
@@ -811,8 +859,9 @@ export const ExamInterface: React.FC = () => {
                       question={currentQuestion}
                     code={codeValue}
                     language={activeLanguage}
-                    availableRuntimes={availableRuntimes}
-                    sandboxEnabled={sandboxEnabled}
+                      availableRuntimes={availableRuntimes}
+                      sandboxEnabled={sandboxEnabled}
+                      codingMode={exam?.codingMode === 'ENTERPRISE' ? 'ENTERPRISE' : 'STANDARD'}
                     customInput={customInput}
                     onCustomInputChange={setCustomInput}
                     onCodeChange={handleCodeChange}

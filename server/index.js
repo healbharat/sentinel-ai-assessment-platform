@@ -796,11 +796,11 @@ app.post('/api/invitations/create', requireAuth, requireRole(...STAFF_ROLES), as
                             r.type === 'LIVE_CODING' ||
                             (r.questions || []).some((q) => q.type === 'CODING'))
                 ) || (examData.questions || []).some((q) => q.type === 'CODING');
-                if (hasCoding) {
+                if (hasCoding && examData.codingMode === 'ENTERPRISE') {
                     return res.status(409).json({
                         success: false,
                         code: 'SANDBOX_DISABLED',
-                        error: 'Cannot schedule or invite candidates to a coding assessment while isolated code execution is disabled.'
+                        error: 'Cannot schedule or invite candidates to an Enterprise coding assessment while isolated code execution is disabled.'
                     });
                 }
             }

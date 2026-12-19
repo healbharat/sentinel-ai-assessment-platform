@@ -21,9 +21,11 @@ import {
     Question,
     CodingExecutionVerdict,
     CodingTestCaseResult,
-    CodingSubmissionRecord
+    CodingSubmissionRecord,
+    CodingAssessmentMode
 } from '../types';
 import { CodingLanguageSpec } from '../services/codingRuntimeRegistry';
+import { isBrowserPracticeSupported } from '../services/browserPracticeRunner';
 
 export interface ConsoleExecutionState {
     verdict?: CodingExecutionVerdict;
@@ -43,6 +45,7 @@ export interface CodingWorkspaceProps {
     language: string;
     availableRuntimes: CodingLanguageSpec[];
     sandboxEnabled: boolean;
+    codingMode?: CodingAssessmentMode;
     customInput: string;
     onCustomInputChange: (val: string) => void;
     onCodeChange: (code: string) => void;
@@ -222,6 +225,7 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
     language,
     availableRuntimes,
     sandboxEnabled,
+    codingMode = 'STANDARD',
     customInput,
     onCustomInputChange,
     onCodeChange,
@@ -332,8 +336,18 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                 </div>
 
                 <div className="flex items-center gap-3">
-                    <span className={`px-2 py-0.5 rounded border font-semibold ${sandboxEnabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-                        {sandboxEnabled ? 'Worker Ready' : 'Execution Disabled'}
+                    <span className={`px-2 py-0.5 rounded border font-semibold ${
+                        sandboxEnabled
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : codingMode === 'STANDARD'
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}>
+                        {sandboxEnabled
+                            ? 'Enterprise Sandbox Ready'
+                            : codingMode === 'STANDARD'
+                                ? 'Standard Mode • Browser Practice (Unverified)'
+                                : 'Enterprise Compiler Offline'}
                     </span>
                     <span className="text-slate-500">Sync: <strong className="text-slate-700">{saveStatus}</strong></span>
                 </div>
@@ -451,7 +465,7 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                             initialCode={currentEditorValue}
                             language={activeFileName.endsWith('.html') ? 'html' : activeFileName.endsWith('.css') ? 'css' : language}
                             availableRuntimes={availableRuntimes}
-                            sandboxEnabled={sandboxEnabled}
+                            sandboxEnabled={sandboxEnabled || (codingMode === 'STANDARD' && isBrowserPracticeSupported(language))}
                             onChange={handleActiveFileChange}
                             onRun={onRunCode}
                             onSubmit={onSubmitCode}

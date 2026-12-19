@@ -237,11 +237,14 @@ export interface Question {
   codeSnippet?: string;
 }
 
+export type CodingAssessmentMode = 'STANDARD' | 'ENTERPRISE';
+
 export interface Exam {
   id: string;
   title: string;
   description: string;
   type?: 'Aptitude' | 'Coding' | 'Technical' | 'Mixed';
+  codingMode?: CodingAssessmentMode;
   difficulty?: 'Easy' | 'Medium' | 'Hard';
   durationMinutes: number;
   questions?: Question[]; // Optional now, as we might use rounds

@@ -17,7 +17,8 @@ import {
     QuestionType, 
     QuestionCategory, 
     QuestionDifficulty,
-    TestCase 
+    TestCase,
+    CodingAssessmentMode
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { HEAL_BHARAT_ORG_ID } from '../services/migrationService';
@@ -226,6 +227,7 @@ export const CreateAssessment: React.FC = () => {
     const [targetRole, setTargetRole] = useState('Full Stack Software Engineer');
     const [passingCutoff, setPassingCutoff] = useState<number>(60);
     const [securityLevel, setSecurityLevel] = useState<'high' | 'medium' | 'low'>('high');
+    const [codingMode, setCodingMode] = useState<CodingAssessmentMode>('STANDARD');
 
     // Dynamic Rounds State
     const [rounds, setRounds] = useState<RoundConfig[]>(ROUND_PRESETS[0].rounds);
@@ -697,8 +699,8 @@ export const CreateAssessment: React.FC = () => {
                 r.type === RoundType.LIVE_CODING ||
                 (r.questions || []).some(q => q.type === QuestionType.CODING)
         );
-        if (hasCodingRoundOrQuestion && !codingCapabilities.sandboxEnabled) {
-            alert('Live coding execution is currently disabled on the backend sandbox. You can save this assessment as a draft and preview the IDE, or enable the isolated sandbox before publishing live coding rounds.');
+        if (hasCodingRoundOrQuestion && codingMode === 'ENTERPRISE' && !codingCapabilities.sandboxEnabled) {
+            alert('Enterprise Coding Mode requires a verified external Linux compiler sandbox, which is currently offline. Switch to Standard Coding Mode to publish for manual evaluator review, or save as a draft.');
             return;
         }
 
@@ -718,6 +720,7 @@ export const CreateAssessment: React.FC = () => {
                 status: 'PUBLISHED',
                 rounds: activeRounds,
                 securityLevel: securityLevel,
+                codingMode: codingMode,
                 passingScore: passingCutoff,
                 targetRole: targetRole,
                 organizationId: tenantOrgId,
@@ -828,22 +831,64 @@ export const CreateAssessment: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Sub-Tabs Navigation */}
-                {codingCapabilities.loaded && codingCapabilities.sandboxEnabled ? (
-                    <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-900 flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>
-                            <strong>Live Coding Sandbox Active:</strong> {codingCapabilities.runtimes.filter(r => r.available).length} verified compiler runtimes ready for coding assessments.
-                        </span>
+                {/* Coding Assessment Mode Selector & Mode-Specific Availability */}
+                <div className="mb-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="font-semibold text-slate-700">Coding Mode:</span>
+                        <button
+                            type="button"
+                            onClick={() => setCodingMode('STANDARD')}
+                            className={`px-3 py-1.5 rounded-md font-semibold border transition-colors ${
+                                codingMode === 'STANDARD'
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                        >
+                            Standard Coding Mode
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setCodingMode('ENTERPRISE')}
+                            className={`px-3 py-1.5 rounded-md font-semibold border transition-colors ${
+                                codingMode === 'ENTERPRISE'
+                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                        >
+                            Enterprise Coding Mode
+                        </button>
                     </div>
-                ) : (
-                    <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>
-                            <strong>Live Compiler Offline (Draft &amp; Preview Mode):</strong> HR can create coding questions, configure coding rounds, save drafts, and preview the IDE. Live candidate execution remains disabled until the isolated sandbox host is verified and active.
-                        </span>
+                    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-md border ${
+                        codingMode === 'STANDARD'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            : codingCapabilities.loaded && codingCapabilities.sandboxEnabled
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                : 'bg-amber-50 border-amber-200 text-amber-900'
+                    }`}>
+                        {codingMode === 'STANDARD' ? (
+                            <>
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                <span>
+                                    <strong>Standard Mode Ready:</strong> Publish &amp; schedule enabled. Includes Monaco IDE, browser JS/Python practice runner (practice-only, unverified), and source code submission for manual review.
+                                </span>
+                            </>
+                        ) : codingCapabilities.loaded && codingCapabilities.sandboxEnabled ? (
+                            <>
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                <span>
+                                    <strong>Enterprise Sandbox Active:</strong> {codingCapabilities.runtimes.filter(r => r.available).length} verified server runtimes ready for automated grading.
+                                </span>
+                            </>
+                        ) : (
+                            <>
+                                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                                <span>
+                                    <strong>Enterprise Compiler Offline:</strong> Automated server grading &amp; hidden tests disabled until external Linux sandbox is connected. Drafts &amp; IDE Preview work; switch to Standard Mode to publish now.
+                                </span>
+                            </>
+                        )}
                     </div>
-                )}
+                </div>
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-6 text-xs font-semibold border-t border-slate-100">
                     <button
                         onClick={() => setActiveTab('details')}
@@ -1570,7 +1615,7 @@ export const CreateAssessment: React.FC = () => {
                                         <option value={RoundType.VERBAL}>Verbal Ability</option>
                                         <option value={RoundType.TECHNICAL_MCQ}>Technical Core MCQ</option>
                                         <option value={RoundType.LIVE_CODING}>
-                                            Live Algorithmic Coding{!codingCapabilities.sandboxEnabled ? ' (Draft / Preview Only — Sandbox Offline)' : ''}
+                                            Live Algorithmic Coding ({codingMode === 'STANDARD' ? 'Standard Mode — Manual Review' : codingCapabilities.sandboxEnabled ? 'Enterprise Sandbox Active' : 'Enterprise — Draft / Preview Only'})
                                         </option>
                                         <option value={RoundType.PROGRAMMING}>Programming Foundations</option>
                                         <option value={RoundType.DATABASE_SQL}>Database & SQL Querying</option>
@@ -2407,6 +2452,7 @@ export const CreateAssessment: React.FC = () => {
                                     language={idePreviewLang}
                                     availableRuntimes={codingCapabilities.runtimes}
                                     sandboxEnabled={codingCapabilities.sandboxEnabled}
+                                    codingMode={codingMode}
                                     customInput={idePreviewInput}
                                     onCustomInputChange={setIdePreviewInput}
                                     onCodeChange={setIdePreviewCode}
