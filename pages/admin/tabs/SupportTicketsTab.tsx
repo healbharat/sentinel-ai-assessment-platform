@@ -21,7 +21,8 @@ export const SupportTicketsTab: React.FC<SupportTicketsTabProps> = ({
   const [replyText, setReplyText] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
 
-  const filteredTickets = tickets.filter(t => {
+  const safeTickets = Array.isArray(tickets) ? tickets : [];
+  const filteredTickets = safeTickets.filter(t => {
     if (categoryFilter !== 'ALL' && t.category !== categoryFilter) return false;
     return true;
   });
@@ -30,6 +31,7 @@ export const SupportTicketsTab: React.FC<SupportTicketsTabProps> = ({
     e.preventDefault();
     if (!selectedTicket || !replyText.trim()) return;
 
+    if (!Array.isArray(selectedTicket.messages)) selectedTicket.messages = [];
     selectedTicket.messages.push({
       id: 'm_' + Date.now(),
       sender: 'Super Admin',
@@ -148,7 +150,7 @@ export const SupportTicketsTab: React.FC<SupportTicketsTabProps> = ({
                 <span className="text-[10px] text-slate-400 block pt-1">{new Date(selectedTicket.createdAt).toLocaleString()}</span>
               </div>
 
-              {selectedTicket.messages.map(m => (
+              {(selectedTicket.messages || []).map(m => (
                 <div 
                   key={m.id} 
                   className={`p-3 rounded-lg border text-xs space-y-1 ${
