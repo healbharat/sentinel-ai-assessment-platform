@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
-import { initializeApp, getApps } from 'firebase-admin/app';
+import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import rateLimit from 'express-rate-limit';
@@ -11,11 +11,22 @@ import { executeInIsolatedSandbox, isSandboxEnabled } from './sandboxClient.js';
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Initialize Firebase Admin SDK
+// Initialize Firebase Admin SDK (supports FIREBASE_SERVICE_ACCOUNT_JSON / BASE64 on Render, or ADC locally)
 if (getApps().length === 0) {
-    initializeApp({
-        projectId: process.env.FIREBASE_PROJECT_ID || 'assessment-platform-2bfc2'
-    });
+    const rawSa = process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        || (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64
+            ? Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('utf8')
+            : '');
+    if (rawSa) {
+        initializeApp({
+            credential: cert(JSON.parse(rawSa)),
+            projectId: process.env.FIREBASE_PROJECT_ID || 'assessment-platform-2bfc2'
+        });
+    } else {
+        initializeApp({
+            projectId: process.env.FIREBASE_PROJECT_ID || 'assessment-platform-2bfc2'
+        });
+    }
 }
 const adminAuth = getAuth();
 const adminDb = getFirestore();

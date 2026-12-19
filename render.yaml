@@ -13,6 +13,8 @@ services:
         value: assessment-platform-2bfc2
       - key: ALLOWED_ORIGINS
         value: https://assessment-platform-2bfc2.web.app,https://assessment-platform-2bfc2.firebaseapp.com
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
       - key: EMAIL_ENCRYPTION_KEY
         sync: false
       - key: BILLING_WEBHOOK_SECRET
