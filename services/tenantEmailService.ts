@@ -16,6 +16,7 @@ import {
     SentinelEmailEventType
 } from '../types';
 import { auth } from './firebase';
+import { apiUrl } from './apiConfig';
 import {
     maskCredential,
     validateSmtpHost,
@@ -109,7 +110,7 @@ export class TenantEmailService {
             throw new Error('Authentication required to save email configuration.');
         }
 
-        const resp = await fetch('/api/email/config', {
+        const resp = await fetch(apiUrl('/api/email/config'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -152,7 +153,7 @@ export class TenantEmailService {
             throw new Error('Authentication required to rotate email credentials.');
         }
 
-        const resp = await fetch('/api/email/rotate', {
+        const resp = await fetch(apiUrl('/api/email/rotate'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -329,7 +330,7 @@ export class TenantEmailService {
                 };
             }
 
-            const resp = await fetch('/api/email/send', {
+            const resp = await fetch(apiUrl('/api/email/send'), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

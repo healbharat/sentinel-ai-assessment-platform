@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { apiUrl } from '../services/apiConfig';
 import { ExamHeader } from '../components/ExamHeader';
 import { ProctorCam, ProctorTelemetry } from '../components/ProctorCam';
 import { ExamWarningModal } from '../components/ExamWarningModal';
@@ -449,7 +450,7 @@ export const ExamInterface: React.FC = () => {
         return;
       }
 
-      const resp = await fetch('/api/exam/code/run', {
+      const resp = await fetch(apiUrl('/api/exam/code/run'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

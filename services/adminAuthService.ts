@@ -2,6 +2,7 @@ import { AdminRole, AdminUser } from '../types';
 import { db } from './db';
 import { auth } from './firebase';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { apiUrl } from './apiConfig';
 
 const ADMIN_SESSION_KEY = 'sentinel_admin_session';
 const ADMIN_MFA_PENDING_KEY = 'sentinel_admin_mfa_pending';
@@ -37,7 +38,7 @@ export const loginSuperAdmin = async (email: string, pass: string): Promise<Admi
   const idToken = await userCred.user.getIdToken(true);
 
   // 2. Verify privileged role & MFA challenge on backend
-  const resp = await fetch('/api/admin/login', {
+  const resp = await fetch(apiUrl('/api/admin/login'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -105,7 +106,7 @@ export const verifyAdminMfa = async (code: string): Promise<AdminUser> => {
     throw new Error('Firebase session expired. Please sign in again.');
   }
 
-  const resp = await fetch('/api/admin/verify-mfa', {
+  const resp = await fetch(apiUrl('/api/admin/verify-mfa'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -172,7 +173,7 @@ export const revokeAdminSession = async (token: string, actorName: string = 'Sup
   try {
     const idToken = await auth.currentUser?.getIdToken().catch(() => null);
     if (idToken) {
-      await fetch('/api/admin/revoke-session', {
+      await fetch(apiUrl('/api/admin/revoke-session'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

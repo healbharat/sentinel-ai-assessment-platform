@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: sentinel-ai-backend
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        value: assessment-platform-2bfc2
+      - key: ALLOWED_ORIGINS
+        value: https://assessment-platform-2bfc2.web.app,https://assessment-platform-2bfc2.firebaseapp.com
+      - key: EMAIL_ENCRYPTION_KEY
+        sync: false
+      - key: BILLING_WEBHOOK_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

@@ -97,6 +97,9 @@ export const saveCompanyProfile = async (companyId: string, data: Partial<Compan
 };
 
 export const uploadResume = async (userId: string, file: File): Promise<string> => {
+  if ((import.meta as any).env?.VITE_STORAGE_ENABLED !== 'true') {
+    throw new Error('Document storage is currently unavailable because Firebase Storage is not initialized on this project.');
+  }
   const fileRef = ref(storage, `resumes/${userId}_${Date.now()}_${file.name}`);
   await uploadBytes(fileRef, file);
   return await getDownloadURL(fileRef);

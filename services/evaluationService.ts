@@ -1,4 +1,5 @@
 import { Question, ProctorEvent } from '../types';
+import { apiUrl } from './apiConfig';
 
 export interface EvaluationPayload {
     candidateId: string;
@@ -65,7 +66,7 @@ export const evaluateExam = async (
 
     // Step 1: Attempt backend evaluation endpoint if available
     try {
-        const response = await fetch('/api/evaluations/submit', {
+        const response = await fetch(apiUrl('/api/evaluations/submit'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

@@ -1,4 +1,5 @@
 import { Question, QuestionType, QuestionCategory, QuestionDifficulty, RoundType } from '../types';
+import { apiUrl } from './apiConfig';
 
 export interface GenerateQuestionsParams {
     topic: string;
@@ -352,7 +353,7 @@ export const generateAIQuestions = async (paramsOrPrompt: string | GenerateQuest
 
     // Step 1: Try proxy server `/api/assessments/generate-questions`
     try {
-        const response = await fetch('/api/assessments/generate-questions', {
+        const response = await fetch(apiUrl('/api/assessments/generate-questions'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

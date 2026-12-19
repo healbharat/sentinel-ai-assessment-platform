@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { apiUrl } from '../services/apiConfig';
 import { Button } from '../components/ui/Button';
 import { 
   Camera, 
@@ -124,7 +125,7 @@ export const SystemCheckPage: React.FC = () => {
         try {
             const startPing = performance.now();
             // Ping health endpoint or origin
-            await fetch('/api/health', { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+            await fetch(apiUrl('/api/health'), { method: 'HEAD', cache: 'no-store' }).catch(() => null);
             const latency = Math.round(performance.now() - startPing);
             setPingLatency(latency);
             pingStatus = latency < 250 ? 'PASS' : latency < 750 ? 'WARNING' : 'FAILED';

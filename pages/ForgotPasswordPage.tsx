@@ -1,20 +1,33 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ShieldCheck, Mail, ArrowRight, ArrowLeft, CheckCircle2, ChevronRight } from 'lucide-react';
+import { ShieldCheck, Mail, ArrowRight, ArrowLeft, CheckCircle2, ChevronRight, AlertCircle } from 'lucide-react';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../services/firebase';
 
 export const ForgotPasswordPage: React.FC = () => {
     const [email, setEmail] = useState('');
     const [isSubmitted, setIsSubmitted] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
     const navigate = useNavigate();
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setError('');
+        const cleanEmail = email.trim().toLowerCase();
+        if (!cleanEmail || !cleanEmail.includes('@')) {
+            setError('Please enter a valid work email address.');
+            return;
+        }
         setLoading(true);
-        setTimeout(() => {
-            setLoading(false);
+        try {
+            await sendPasswordResetEmail(auth, cleanEmail);
             setIsSubmitted(true);
-        }, 800);
+        } catch (err: any) {
+            setError(err?.message || 'Unable to send password reset email. Please verify your email address.');
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (

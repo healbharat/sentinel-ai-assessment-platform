@@ -62,6 +62,10 @@ export const DocumentVerificationPage: React.FC = () => {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!student) return;
+        if ((import.meta as any).env?.VITE_STORAGE_ENABLED !== 'true') {
+            alert("Document upload is currently unavailable because secure Firebase Storage has not been initialized on this project.");
+            return;
+        }
         if (!files.aadhar || !files.marksheet || !files.passportPhoto) {
             alert("Please upload your Aadhar Card, Marksheet, and Passport Photo.");
             return;
@@ -184,6 +188,16 @@ export const DocumentVerificationPage: React.FC = () => {
                                     <p className="text-red-700 mt-1 leading-relaxed">
                                         {student.rejectionReason || "Your previously submitted documents did not meet verification criteria. Please upload clear, updated copies."}
                                     </p>
+                                </div>
+                            </div>
+                        )}
+
+                        {(import.meta as any).env?.VITE_STORAGE_ENABLED !== 'true' && (
+                            <div className="bg-red-50 border border-red-200 p-4 rounded-xl flex gap-3 text-red-900 text-xs">
+                                <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
+                                <div>
+                                    <p className="font-semibold mb-1 text-red-800">Document Storage Unavailable</p>
+                                    <p className="text-red-700">Secure Firebase Storage is not yet initialized on this project. Document uploads are disabled to protect candidate files.</p>
                                 </div>
                             </div>
                         )}
