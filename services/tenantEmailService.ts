@@ -15,10 +15,9 @@ import {
     TenantEmailConnectionStatus,
     SentinelEmailEventType
 } from '../types';
-import { 
-    encryptCredential, 
-    decryptCredential, 
-    maskCredential, 
+import { auth } from './firebase';
+import {
+    maskCredential,
     validateSmtpHost,
     TRUSTED_SMTP_PRESETS
 } from './emailEncryptionService';
@@ -104,79 +103,91 @@ export class TenantEmailService {
             }
         }
 
-        // Load existing config to retain encrypted credential if not rotating
-        const existing = await this.getEmailConfig(cleanOrgId);
-
-        let encryptedCredential = existing?.encryptedCredential;
-        let credentialMasked = existing?.credentialMasked || '••••••••••••';
-
-        if (input.secretCredential && input.secretCredential.trim()) {
-            // Encrypt secret with AES-256-GCM
-            encryptedCredential = await encryptCredential(input.secretCredential.trim(), cleanOrgId);
-            credentialMasked = maskCredential(input.secretCredential.trim());
+        // Persist & encrypt credentials strictly on the authenticated backend
+        const token = await auth.currentUser?.getIdToken().catch(() => null);
+        if (!token) {
+            throw new Error('Authentication required to save email configuration.');
         }
 
-        const quota = input.dailyQuota || (
-            input.provider.startsWith('GMAIL') ? 500 : 
-            input.provider.startsWith('OUTLOOK') ? 1000 : 2000
-        );
+        const resp = await fetch('/api/email/config', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+                organizationId: cleanOrgId,
+                provider: input.provider,
+                senderDisplayName: (input.senderDisplayName || '').trim() || 'Sentinel AI Assessment Partner',
+                senderEmail: cleanEmail,
+                replyToAddress: (input.replyToAddress || '').trim().toLowerCase() || cleanEmail,
+                smtpHost: host,
+                smtpPort: port,
+                smtpSecure: secure,
+                smtpUsername: (input.smtpUsername || '').trim() || cleanEmail,
+                secretCredential: input.secretCredential?.trim() || undefined,
+                oauthClientId: input.oauthClientId?.trim(),
+                oauthTenantId: input.oauthTenantId?.trim(),
+                dailyQuota: input.dailyQuota
+            })
+        });
 
-        const now = new Date().toISOString();
-        const todayStr = now.split('T')[0];
-
-        const config: TenantEmailConfig = {
-            id: `email_cfg_${cleanOrgId}`,
-            organizationId: cleanOrgId,
-            provider: input.provider,
-            senderDisplayName: (input.senderDisplayName || '').trim() || 'Sentinel AI Assessment Partner',
-            senderEmail: cleanEmail,
-            replyToAddress: (input.replyToAddress || '').trim().toLowerCase() || cleanEmail,
-            smtpHost: host,
-            smtpPort: port,
-            smtpSecure: secure,
-            smtpUsername: (input.smtpUsername || '').trim() || cleanEmail,
-            encryptedCredential,
-            credentialMasked,
-            oauthClientId: input.oauthClientId?.trim(),
-            oauthTenantId: input.oauthTenantId?.trim(),
-            connectionStatus: existing?.connectionStatus === 'CONNECTED' ? 'CONNECTED' : 'UNCONFIGURED',
-            dailyQuota: quota,
-            sentToday: existing?.lastResetDate === todayStr ? (existing?.sentToday || 0) : 0,
-            lastResetDate: todayStr,
-            createdAt: existing?.createdAt || now,
-            updatedAt: now
-        };
-
-        await db.saveTenantEmailConfig(config);
-        return config;
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) {
+            throw new Error(data.error || 'Failed to save encrypted email configuration on server.');
+        }
+        return data.config as TenantEmailConfig;
     }
 
     /**
-     * Rotate tenant credential securely
+     * Rotate tenant credential securely on backend
      */
     async rotateCredential(orgId: string, newSecret: string): Promise<void> {
         const cleanOrgId = orgId || HEAL_BHARAT_ORG_ID;
-        const config = await this.getEmailConfig(cleanOrgId);
-        if (!config) {
-            throw new Error("No active email configuration found for this organization.");
+        if (!newSecret || !newSecret.trim()) {
+            throw new Error('A new credential is required for rotation.');
+        }
+        const token = await auth.currentUser?.getIdToken().catch(() => null);
+        if (!token) {
+            throw new Error('Authentication required to rotate email credentials.');
         }
 
-        const encryptedCredential = await encryptCredential(newSecret.trim(), cleanOrgId);
-        const credentialMasked = maskCredential(newSecret.trim());
-
-        await db.updateTenantEmailConfig(cleanOrgId, {
-            encryptedCredential,
-            credentialMasked,
-            updatedAt: new Date().toISOString()
+        const resp = await fetch('/api/email/rotate', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+                organizationId: cleanOrgId,
+                secretCredential: newSecret.trim()
+            })
         });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) {
+            throw new Error(data.error || 'Failed to rotate email credential.');
+        }
     }
 
     /**
-     * Disconnect tenant email and revert to platform default
+     * Disconnect tenant email via authenticated backend
      */
     async disconnectEmail(orgId: string): Promise<void> {
         const cleanOrgId = orgId || HEAL_BHARAT_ORG_ID;
-        await db.deleteTenantEmailConfig(cleanOrgId);
+        const token = await auth.currentUser?.getIdToken().catch(() => null);
+        if (!token) {
+            throw new Error('Authentication required to disconnect email.');
+        }
+        const resp = await fetch(`/api/email/config/${encodeURIComponent(cleanOrgId)}`, {
+            method: 'DELETE',
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) {
+            throw new Error(data.error || 'Failed to disconnect email configuration.');
+        }
     }
 
     /**
@@ -306,86 +317,67 @@ export class TenantEmailService {
             ...params.eventData
         });
 
-        // Initialize Log Entry
-        const logItem: TenantEmailLog = {
-            id: `elog_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-            organizationId: cleanOrgId,
-            recipientEmail: cleanRecipient,
-            recipientName: params.recipientName,
-            subject: emailContent.subject,
-            eventType: params.eventType,
-            provider,
-            senderEmail,
-            status: 'QUEUED',
-            attemptsCount: 0,
-            maxAttempts: 3,
-            idempotencyKey,
-            createdAt: now
-        };
-        await db.addTenantEmailLog(logItem);
-
-        // Perform Delivery Handshake
+        // Dispatch strictly via authenticated backend SMTP worker (never decrypts secrets in browser)
         try {
-            logItem.status = 'SENDING';
-            logItem.attemptsCount += 1;
-
-            // In browser / test environments, execute reliable delivery simulation or backend route
-            let deliverySuccess = true;
-            let deliveryMessage = `Dispatched via ${provider} (${senderEmail})`;
-
-            // Verify credential can be decrypted if configured
-            if (config && config.encryptedCredential) {
-                try {
-                    await decryptCredential(config.encryptedCredential, cleanOrgId);
-                } catch (decErr) {
-                    deliverySuccess = false;
-                    deliveryMessage = "Credential decryption failed. Mailbox re-authentication required.";
-                }
-            }
-
-            if (deliverySuccess) {
-                logItem.status = 'SENT';
-                logItem.sentAt = new Date().toISOString();
-                logItem.deliveredAt = new Date().toISOString();
-                await db.updateTenantEmailLog(logItem.id, {
-                    status: 'SENT',
-                    sentAt: logItem.sentAt,
-                    deliveredAt: logItem.deliveredAt,
-                    attemptsCount: logItem.attemptsCount
-                });
-
-                // Increment quota tracker
-                if (config) {
-                    await db.updateTenantEmailConfig(cleanOrgId, {
-                        sentToday: (config.sentToday || 0) + 1,
-                        lastResetDate: todayStr
-                    });
-                }
-
+            const token = await auth.currentUser?.getIdToken().catch(() => null);
+            if (!token) {
                 return {
-                    success: true,
-                    status: 'SENT',
-                    message: `Email successfully delivered to ${cleanRecipient}`,
-                    logId: logItem.id,
+                    success: false,
+                    status: 'QUEUED',
+                    message: 'Email queued; authenticated backend session required for SMTP dispatch.',
                     providerUsed: provider
                 };
-            } else {
-                throw new Error(deliveryMessage);
             }
-        } catch (err: any) {
-            logItem.status = 'FAILED';
-            logItem.errorDetails = err?.message || 'SMTP Handshake error';
-            await db.updateTenantEmailLog(logItem.id, {
-                status: 'FAILED',
-                errorDetails: logItem.errorDetails,
-                attemptsCount: logItem.attemptsCount
+
+            const resp = await fetch('/api/email/send', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    organizationId: cleanOrgId,
+                    recipientEmail: cleanRecipient,
+                    recipientName: params.recipientName,
+                    subject: emailContent.subject,
+                    html: emailContent.html,
+                    eventType: params.eventType,
+                    idempotencyKey
+                })
             });
 
+            const data = await resp.json().catch(() => ({}));
+            if (resp.status === 429) {
+                return {
+                    success: false,
+                    status: 'RATE_LIMITED',
+                    message: data.error || 'Organization daily email limit reached.',
+                    logId: data.logId,
+                    providerUsed: provider
+                };
+            }
+            if (!resp.ok || !data.success) {
+                return {
+                    success: false,
+                    status: 'FAILED',
+                    message: data.error || 'SMTP delivery failed.',
+                    logId: data.logId,
+                    providerUsed: provider
+                };
+            }
+
+            return {
+                success: true,
+                status: 'SENT',
+                message: data.message || `Email sent to ${cleanRecipient}`,
+                logId: data.logId,
+                providerUsed: data.providerUsed || provider
+            };
+        } catch (err: any) {
             return {
                 success: false,
                 status: 'FAILED',
-                message: logItem.errorDetails || 'Email delivery failed',
-                logId: logItem.id,
+                message: err?.message || 'Email delivery service unavailable.',
                 providerUsed: provider
             };
         }

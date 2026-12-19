@@ -1,7 +1,7 @@
 import { db } from './firebase';
 import {
     collection, getDocs, getDoc, addDoc, setDoc, doc, deleteDoc,
-    query, where, orderBy, onSnapshot, Timestamp, writeBatch
+    query, where, orderBy, onSnapshot, Timestamp, writeBatch, runTransaction
 } from 'firebase/firestore';
 import { 
     User, Exam, CandidateResult, CandidateProfile, Invitation, 
@@ -125,17 +125,68 @@ class DatabaseService {
         }
     }
 
+    private buildTenantQuery(colName: string, orgId?: string, isSuperAdmin: boolean = false) {
+        if (!isSuperAdmin && orgId) {
+            return query(collection(db, colName), where('organizationId', '==', orgId));
+        }
+        return query(collection(db, colName));
+    }
+
     // --- INTERVIEWS ---
     subscribeToInterviewSessions(callback: (data: InterviewSession[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
-        const q = query(collection(db, COLS.INTERVIEWS), orderBy('date', 'desc'));
+        const q = this.buildTenantQuery(COLS.INTERVIEWS, orgId, isSuperAdmin);
         return onSnapshot(q, (snap) => {
             const list = snap.docs
                 .map(d => ({ id: d.id, ...d.data() } as unknown as InterviewSession))
-                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin))
+                .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
             callback(list);
         }, (err) => {
             console.error("Error subscribing to interviews:", err);
             callback([]);
+        });
+    }
+
+    async bookInterviewSlotTransaction(
+        sessionId: string,
+        slotId: string,
+        bookedBy: { name: string; email: string; phone?: string; status?: any }
+    ): Promise<{ session: InterviewSession; bookedSlot: any }> {
+        const sessionRef = doc(db, COLS.INTERVIEWS, sessionId);
+        return await runTransaction(db, async (transaction) => {
+            const snap = await transaction.get(sessionRef);
+            if (!snap.exists()) {
+                throw new Error('Interview schedule not found.');
+            }
+            const session = { id: snap.id, ...snap.data() } as InterviewSession;
+            const slotIndex = (session.slots || []).findIndex(s => s.id === slotId);
+            if (slotIndex === -1) {
+                throw new Error('Selected interview slot does not exist.');
+            }
+            const targetSlot = session.slots[slotIndex];
+            if (targetSlot.isBooked) {
+                throw new Error('This slot was just booked by another candidate. Please choose another available slot.');
+            }
+
+            const now = new Date().toISOString();
+            const updatedSlot = {
+                ...targetSlot,
+                isBooked: true,
+                bookedBy,
+                bookedAt: now
+            };
+            const updatedSlots = [...session.slots];
+            updatedSlots[slotIndex] = updatedSlot;
+
+            transaction.update(sessionRef, {
+                slots: this.sanitize(updatedSlots),
+                updatedAt: now
+            });
+
+            return {
+                session: { ...session, slots: updatedSlots },
+                bookedSlot: updatedSlot
+            };
         });
     }
 
@@ -229,7 +280,7 @@ class DatabaseService {
 
     // --- REALTIME LISTENERS ---
     subscribeToCandidates(callback: (data: CandidateProfile[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
-        const q = query(collection(db, COLS.CANDIDATES));
+        const q = this.buildTenantQuery(COLS.CANDIDATES, orgId, isSuperAdmin);
         return onSnapshot(q, (snap) => {
             const list = snap.docs
                 .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateProfile))
@@ -242,7 +293,7 @@ class DatabaseService {
     }
 
     subscribeToResults(callback: (data: CandidateResult[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
-        const q = query(collection(db, COLS.RESULTS));
+        const q = this.buildTenantQuery(COLS.RESULTS, orgId, isSuperAdmin);
         return onSnapshot(q, (snap) => {
             const list = snap.docs
                 .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateResult))
@@ -255,11 +306,12 @@ class DatabaseService {
     }
 
     subscribeToReviews(callback: (data: Review[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
-        const q = query(collection(db, COLS.REVIEWS), orderBy('createdAt', 'desc'));
+        const q = this.buildTenantQuery(COLS.REVIEWS, orgId, isSuperAdmin);
         return onSnapshot(q, (snap) => {
             const list = snap.docs
                 .map(d => ({ id: d.id, ...d.data() } as unknown as Review))
-                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin))
+                .sort((a, b) => new Date((b as any).createdAt || 0).getTime() - new Date((a as any).createdAt || 0).getTime());
             callback(list);
         }, (err) => {
             console.error("Error subscribing to reviews:", err);
@@ -338,13 +390,16 @@ class DatabaseService {
     }
 
     // --- EXAMS ---
-    async getExams(orgId?: string, isSuperAdmin: boolean = false) { 
-        const all = await this.getAll<Exam>(COLS.EXAMS); 
-        return all.filter(e => belongsToTenant(e, orgId, isSuperAdmin));
+    async getExams(orgId?: string, isSuperAdmin: boolean = false) {
+        const q = this.buildTenantQuery(COLS.EXAMS, orgId, isSuperAdmin);
+        const snap = await getDocs(q);
+        return snap.docs
+            .map(d => ({ id: d.id, ...d.data() } as unknown as Exam))
+            .filter(e => belongsToTenant(e, orgId, isSuperAdmin));
     }
 
     subscribeToExams(callback: (data: Exam[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
-        const q = query(collection(db, COLS.EXAMS));
+        const q = this.buildTenantQuery(COLS.EXAMS, orgId, isSuperAdmin);
         return onSnapshot(q, (snap) => {
             const list = snap.docs
                 .map(d => ({ id: d.id, ...d.data() } as unknown as Exam))
@@ -387,9 +442,12 @@ class DatabaseService {
     }
 
     // --- CANDIDATES ---
-    async getCandidates(orgId?: string, isSuperAdmin: boolean = false) { 
-        const list = await this.getAll<CandidateProfile>(COLS.CANDIDATES); 
-        return list.filter(c => belongsToTenant(c, orgId, isSuperAdmin));
+    async getCandidates(orgId?: string, isSuperAdmin: boolean = false) {
+        const q = this.buildTenantQuery(COLS.CANDIDATES, orgId, isSuperAdmin);
+        const snap = await getDocs(q);
+        return snap.docs
+            .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateProfile))
+            .filter(c => belongsToTenant(c, orgId, isSuperAdmin));
     }
 
     async getCandidateById(id: string) {
@@ -489,7 +547,7 @@ class DatabaseService {
     }
 
     subscribeToInvitations(callback: (data: Invitation[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
-        const q = query(collection(db, COLS.INVITATIONS));
+        const q = this.buildTenantQuery(COLS.INVITATIONS, orgId, isSuperAdmin);
         return onSnapshot(q, (snap) => {
             const list = snap.docs
                 .map(d => ({ id: d.id, ...d.data() } as unknown as Invitation))
@@ -502,9 +560,12 @@ class DatabaseService {
     }
 
     // --- RESULTS ---
-    async getResults(orgId?: string, isSuperAdmin: boolean = false) { 
-        const list = await this.getAll<CandidateResult>(COLS.RESULTS); 
-        return list.filter(res => belongsToTenant(res, orgId, isSuperAdmin));
+    async getResults(orgId?: string, isSuperAdmin: boolean = false) {
+        const q = this.buildTenantQuery(COLS.RESULTS, orgId, isSuperAdmin);
+        const snap = await getDocs(q);
+        return snap.docs
+            .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateResult))
+            .filter(res => belongsToTenant(res, orgId, isSuperAdmin));
     }
 
     async getResultById(id: string) {
@@ -540,9 +601,12 @@ class DatabaseService {
     }
 
     // --- LOGS ---
-    async getLogs(orgId?: string, isSuperAdmin: boolean = false) { 
-        const list = await this.getAll<AuditLog>(COLS.LOGS); 
-        return list.filter(log => belongsToTenant(log, orgId, isSuperAdmin));
+    async getLogs(orgId?: string, isSuperAdmin: boolean = false) {
+        const q = this.buildTenantQuery(COLS.LOGS, orgId, isSuperAdmin);
+        const snap = await getDocs(q);
+        return snap.docs
+            .map(d => ({ id: d.id, ...d.data() } as unknown as AuditLog))
+            .filter(log => belongsToTenant(log, orgId, isSuperAdmin));
     }
 
     async addLog(log: any) {
@@ -555,11 +619,12 @@ class DatabaseService {
     }
 
     subscribeToLogs(callback: (data: AuditLog[]) => void, orgId?: string, isSuperAdmin: boolean = false) {
-        const q = query(collection(db, COLS.LOGS), orderBy('createdAt', 'desc'));
+        const q = this.buildTenantQuery(COLS.LOGS, orgId, isSuperAdmin);
         return onSnapshot(q, (snap) => {
             const list = snap.docs
                 .map(d => ({ id: d.id, ...d.data() } as unknown as AuditLog))
-                .filter(item => belongsToTenant(item, orgId, isSuperAdmin));
+                .filter(item => belongsToTenant(item, orgId, isSuperAdmin))
+                .sort((a, b) => new Date((b as any).timestamp || 0).getTime() - new Date((a as any).timestamp || 0).getTime());
             callback(list);
         }, (err) => {
             console.error("Error subscribing to logs:", err);
@@ -1088,13 +1153,16 @@ class DatabaseService {
 
     // --- CANDIDATE ASSIGNMENTS ---
     async getCandidateAssignments(candidateUid?: string, candidateEmail?: string): Promise<CandidateAssignment[]> {
-        const all = await this.getAll<CandidateAssignment>(COLS.CANDIDATE_ASSIGNMENTS);
-        if (!candidateUid && !candidateEmail) return all;
-        const cleanEmail = (candidateEmail || '').trim().toLowerCase();
-        return all.filter(a => 
-            (candidateUid && a.candidateUid === candidateUid) ||
-            (cleanEmail && (a.candidateEmail || '').trim().toLowerCase() === cleanEmail)
-        );
+        if (candidateUid) {
+            const snap = await getDocs(query(collection(db, COLS.CANDIDATE_ASSIGNMENTS), where('candidateUid', '==', candidateUid)));
+            return snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as CandidateAssignment));
+        }
+        if (candidateEmail) {
+            const cleanEmail = candidateEmail.trim().toLowerCase();
+            const snap = await getDocs(query(collection(db, COLS.CANDIDATE_ASSIGNMENTS), where('candidateEmail', '==', cleanEmail)));
+            return snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as CandidateAssignment));
+        }
+        return await this.getAll<CandidateAssignment>(COLS.CANDIDATE_ASSIGNMENTS);
     }
 
     subscribeToCandidateAssignments(candidateUid: string, callback: (assignments: CandidateAssignment[]) => void) {
@@ -1118,9 +1186,9 @@ class DatabaseService {
 
     // --- CANDIDATE NOTIFICATIONS ---
     async getCandidateNotifications(candidateUid: string): Promise<CandidateNotification[]> {
-        const all = await this.getAll<CandidateNotification>(COLS.CANDIDATE_NOTIFICATIONS);
-        return all
-            .filter(n => n.recipientUid === candidateUid)
+        const snap = await getDocs(query(collection(db, COLS.CANDIDATE_NOTIFICATIONS), where('recipientUid', '==', candidateUid)));
+        return snap.docs
+            .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateNotification))
             .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
@@ -1161,9 +1229,9 @@ class DatabaseService {
 
     // --- CANDIDATE OFFERS ---
     async getCandidateOffers(candidateUid: string): Promise<CandidateOffer[]> {
-        const all = await this.getAll<CandidateOffer>(COLS.CANDIDATE_OFFERS);
-        return all
-            .filter(o => o.candidateUid === candidateUid)
+        const snap = await getDocs(query(collection(db, COLS.CANDIDATE_OFFERS), where('candidateUid', '==', candidateUid)));
+        return snap.docs
+            .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateOffer))
             .sort((a, b) => new Date(b.releasedAt).getTime() - new Date(a.releasedAt).getTime());
     }
 
@@ -1190,8 +1258,8 @@ class DatabaseService {
 
     // --- CANDIDATE DOCUMENTS ---
     async getCandidateDocuments(candidateUid: string): Promise<CandidateDocumentItem[]> {
-        const all = await this.getAll<CandidateDocumentItem>(COLS.CANDIDATE_DOCUMENTS);
-        return all.filter(d => d.candidateUid === candidateUid);
+        const snap = await getDocs(query(collection(db, COLS.CANDIDATE_DOCUMENTS), where('candidateUid', '==', candidateUid)));
+        return snap.docs.map(d => ({ id: d.id, ...d.data() } as unknown as CandidateDocumentItem));
     }
 
     subscribeToCandidateDocuments(candidateUid: string, callback: (docs: CandidateDocumentItem[]) => void) {
@@ -1219,9 +1287,9 @@ class DatabaseService {
 
     // --- CANDIDATE ONBOARDING CASES ---
     async getCandidateOnboarding(candidateUid: string): Promise<CandidateOnboardingCase | null> {
-        const all = await this.getAll<CandidateOnboardingCase>(COLS.CANDIDATE_ONBOARDING);
-        const match = all.find(c => c.candidateUid === candidateUid);
-        return match || null;
+        const snap = await getDocs(query(collection(db, COLS.CANDIDATE_ONBOARDING), where('candidateUid', '==', candidateUid)));
+        if (snap.empty) return null;
+        return { id: snap.docs[0].id, ...snap.docs[0].data() } as unknown as CandidateOnboardingCase;
     }
 
     subscribeToCandidateOnboarding(candidateUid: string, callback: (c: CandidateOnboardingCase | null) => void) {
@@ -1253,9 +1321,9 @@ class DatabaseService {
 
     // --- CANDIDATE SUPPORT TICKETS ---
     async getCandidateSupportTickets(candidateUid: string): Promise<CandidateSupportTicket[]> {
-        const all = await this.getAll<CandidateSupportTicket>(COLS.CANDIDATE_SUPPORT_TICKETS);
-        return all
-            .filter(t => t.candidateUid === candidateUid)
+        const snap = await getDocs(query(collection(db, COLS.CANDIDATE_SUPPORT_TICKETS), where('candidateUid', '==', candidateUid)));
+        return snap.docs
+            .map(d => ({ id: d.id, ...d.data() } as unknown as CandidateSupportTicket))
             .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
@@ -1337,9 +1405,9 @@ class DatabaseService {
     }
 
     async getTenantEmailLogs(orgId: string): Promise<TenantEmailLog[]> {
-        const all = await this.getAll<TenantEmailLog>(COLS.TENANT_EMAIL_LOGS);
-        return all
-            .filter(l => l.organizationId === orgId)
+        const snap = await getDocs(query(collection(db, COLS.TENANT_EMAIL_LOGS), where('organizationId', '==', orgId)));
+        return snap.docs
+            .map(d => ({ id: d.id, ...d.data() } as unknown as TenantEmailLog))
             .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 

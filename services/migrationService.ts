@@ -35,14 +35,13 @@ export const HEAL_BHARAT_ORGANIZATION: Organization = {
     quota: HEAL_BHARAT_DEFAULT_QUOTA
 };
 
-export const HEAL_BHARAT_ADMIN_USER: User & { password?: string } = {
+export const HEAL_BHARAT_ADMIN_USER: User = {
     id: 'admin',
     name: 'Super Admin',
     email: 'admin@sentinel.ai',
     role: UserRole.SUPER_ADMIN,
     organizationId: HEAL_BHARAT_ORG_ID,
-    avatarUrl: 'https://ui-avatars.com/api/?name=Super+Admin&background=2563eb&color=fff',
-    password: 'password123'
+    avatarUrl: 'https://ui-avatars.com/api/?name=Super+Admin&background=2563eb&color=fff'
 };
 
 /**

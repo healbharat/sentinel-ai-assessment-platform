@@ -3,199 +3,447 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Users Collection
+    // =========================================================================
+    // HELPER FUNCTIONS: AUTHENTICATION, ROLES & TENANT ISOLATION
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasUserDoc() {
+      return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.role in ['SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN'] ||
+        (hasUserDoc() && userDoc().role in ['SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN'])
+      );
+    }
+
+    function currentOrgId() {
+      return request.auth.token.organizationId != null
+        ? request.auth.token.organizationId
+        : (hasUserDoc() ? userDoc().organizationId : null);
+    }
+
+    function currentRole() {
+      return request.auth.token.role != null
+        ? request.auth.token.role
+        : (hasUserDoc() ? userDoc().role : null);
+    }
+
+    function isStaffRole() {
+      return currentRole() in [
+        'SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN',
+        'ORG_ADMIN', 'COMPANY_HR', 'COLLEGE_ADMIN', 'TRAINER',
+        'EVALUATOR', 'PROCTOR', 'RECRUITER', 'ADMIN', 'company', 'admin'
+      ];
+    }
+
+    function isOrgStaff(orgId) {
+      return isSuperAdmin() || (
+        isAuthenticated() &&
+        orgId != null &&
+        currentOrgId() == orgId &&
+        isStaffRole()
+      );
+    }
+
+    function isCandidateOwner(uid, email) {
+      return isAuthenticated() && (
+        (uid != null && request.auth.uid == uid) ||
+        (email != null && request.auth.token.email != null && request.auth.token.email == email)
+      );
+    }
+
+    // =========================================================================
+    // USERS & ORGANIZATIONS
+    // =========================================================================
+
     match /users/{userId} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        (isAuthenticated() && request.auth.uid == userId) ||
+        (isAuthenticated() && resource.data.organizationId != null && isOrgStaff(resource.data.organizationId));
+
+      // Public/self-registration cannot self-assign privileged roles
+      allow create: if isSuperAdmin() || (
+        isAuthenticated() &&
+        request.auth.uid == userId &&
+        request.resource.data.role in ['STUDENT', 'CANDIDATE', 'student']
+      );
+
+      // Users can update profile metadata but cannot escalate role or switch organizationId
+      allow update: if isSuperAdmin() || (
+        isAuthenticated() &&
+        request.auth.uid == userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'organizationId', 'password'])
+      );
+
+      allow delete: if isSuperAdmin();
     }
 
-    // Organizations Collection
     match /organizations/{orgId} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(orgId) ||
+        resource.data.status in ['APPROVED', 'ACTIVE'];
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.status == 'PENDING_APPROVAL' &&
+        request.resource.data.isInternal != true;
+
+      allow update: if isSuperAdmin() || (
+        isOrgStaff(orgId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'plan', 'isInternal', 'quota'])
+      );
+
+      allow delete: if isSuperAdmin();
     }
 
-    // Exams Collection
+    // =========================================================================
+    // ASSESSMENTS, QUESTIONS & INVITATIONS
+    // =========================================================================
+
     match /exams/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        (isAuthenticated() && resource.data.status in ['PUBLISHED', 'active']);
+
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update, delete: if isOrgStaff(resource.data.organizationId);
     }
 
-    // Candidates Collection (Isolated by Tenant at application layer)
-    match /candidates/{id} {
-      allow read, write: if true;
-    }
-
-    // Candidate Results Collection (Isolated by Tenant at application layer)
-    match /results/{id} {
-      allow read, write: if true;
-    }
-
-    // Questions Collection
     match /questions/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update, delete: if isOrgStaff(resource.data.organizationId);
     }
 
-    // Invitations Collection (Token based)
     match /invitations/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateId, resource.data.candidateEmail);
+
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update: if isOrgStaff(resource.data.organizationId) || (
+        isCandidateOwner(resource.data.candidateId, resource.data.candidateEmail) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['organizationId', 'examId', 'token'])
+      );
+      allow delete: if isOrgStaff(resource.data.organizationId);
     }
 
-    // Task Submissions Collection
-    match /task_submissions/{id} {
-      allow read, write: if true;
+    // =========================================================================
+    // CANDIDATES & RESULTS (STRICT TENANT + PUBLICATION GATE)
+    // =========================================================================
+
+    match /candidates/{id} {
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateUid, resource.data.email);
+
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update: if isOrgStaff(resource.data.organizationId) || (
+        isCandidateOwner(resource.data.candidateUid, resource.data.email) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'organizationId', 'screeningStatus', 'score', 'status'
+        ])
+      );
+      allow delete: if isOrgStaff(resource.data.organizationId);
     }
 
-    // Internship Submissions Collection
-    match /internship_submissions/{id} {
-      allow read, write: if true;
+    match /results/{id} {
+      // Candidates can ONLY read their own results AFTER explicit HR publication (isPublished == true)
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        (isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail) && resource.data.isPublished == true);
+
+      // Candidates cannot publish or modify their own results
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update, delete: if isOrgStaff(resource.data.organizationId);
     }
 
-    // Reviews & Feedback Collection
-    match /reviews/{id} {
-      allow read, write: if true;
-    }
+    // =========================================================================
+    // INTERVIEWS & WORKDAY COLLECTIONS
+    // =========================================================================
 
-    // Interviews & Booking Collections
     match /interviews/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isAuthenticated();
+
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update: if isOrgStaff(resource.data.organizationId) || (
+        isAuthenticated() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['slots', 'updatedAt'])
+      );
+      allow delete: if isOrgStaff(resource.data.organizationId);
     }
 
-    // Interview Access Collection
     match /interview_access/{id} {
-      allow read, write: if true;
+      allow read, write: if isSuperAdmin() ||
+        (resource != null && isOrgStaff(resource.data.organizationId)) ||
+        (request.resource != null && isOrgStaff(request.resource.data.organizationId));
     }
 
     match /selected_students/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateUid, resource.data.email);
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update, delete: if isOrgStaff(resource.data.organizationId);
     }
 
-    // Audit Logs Collection
-    match /audit_logs/{id} {
-      allow read, write: if true;
-    }
-
-    // Settings Collection
-    match /settings/{id} {
-      allow read, write: if true;
-    }
-
-    // Applications & Workday Collections (Preserved)
     match /applications/{applicationId} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.companyId) ||
+        isCandidateOwner(resource.data.userId, resource.data.email);
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSuperAdmin() || isOrgStaff(resource.data.companyId);
+      allow delete: if isSuperAdmin() || isOrgStaff(resource.data.companyId);
     }
 
     match /jobs/{jobId} {
-      allow read, write: if true;
-    }
-
-    match /tickets/{ticketId} {
-      allow read, write: if true;
-    }
-
-    match /chats/{chatId} {
-      allow read, write: if true;
-      match /messages/{messageId} {
-        allow read, write: if true;
-      }
-    }
-
-    match /announcements/{announcementId} {
-      allow read, write: if true;
-    }
-
-    match /auditLogs/{logId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if isSuperAdmin() || isOrgStaff(request.resource.data.companyId);
+      allow update, delete: if isSuperAdmin() || isOrgStaff(resource.data.companyId);
     }
 
     match /companies/{companyId} {
-      allow read, write: if true;
+      allow read: if isAuthenticated();
+      allow create, update: if isSuperAdmin() || (isAuthenticated() && request.auth.uid == companyId && isStaffRole());
+      allow delete: if isSuperAdmin();
     }
 
-    // Enterprise Super Admin 360 Collections
-    match /subscriptions/{id} {
-      allow read, write: if true;
-    }
+    // =========================================================================
+    // SECURE EXAM ENGINE 4.0 COLLECTIONS
+    // =========================================================================
 
-    match /invoices/{id} {
-      allow read, write: if true;
-    }
-
-    match /security_incidents/{id} {
-      allow read, write: if true;
-    }
-
-    match /emergency_actions/{id} {
-      allow read, write: if true;
-    }
-
-    match /support_tickets/{id} {
-      allow read, write: if true;
-    }
-
-    match /system_config/{id} {
-      allow read, write: if true;
-    }
-
-    match /platform_releases/{id} {
-      allow read, write: if true;
-    }
-
-    match /subscription_plans/{id} {
-      allow read, write: if true;
-    }
-
-    // Secure Exam Engine 4.0 Collections
     match /exam_attempts/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateId, resource.data.candidateEmail);
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.candidateId == request.auth.uid;
+
+      allow update: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        (isCandidateOwner(resource.data.candidateId, resource.data.candidateEmail) && resource.data.status != 'SUBMITTED');
+
+      allow delete: if isSuperAdmin();
     }
 
     match /exam_sessions/{id} {
-      allow read, write: if true;
+      allow read, write: if isSuperAdmin() ||
+        (resource != null && (isOrgStaff(resource.data.organizationId) || request.auth.uid == resource.data.candidateId)) ||
+        (request.resource != null && request.auth.uid == request.resource.data.candidateId);
     }
 
     match /exam_incidents/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow create: if isAuthenticated() && request.resource.data.candidateId == request.auth.uid;
+      allow update, delete: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
     }
 
-    // Sentinel AI Candidate Lifecycle Portal 360° Collections
-    match /candidate_profiles/{id} {
-      allow read, write: if true;
+    // =========================================================================
+    // CANDIDATE LIFECYCLE PORTAL 360° COLLECTIONS
+    // =========================================================================
+
+    match /candidate_profiles/{uid} {
+      allow read, write: if isSuperAdmin() || (isAuthenticated() && request.auth.uid == uid);
     }
 
     match /candidate_assignments/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail);
+
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update: if isOrgStaff(resource.data.organizationId) || (
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['organizationId', 'score', 'passed', 'resultPublished'])
+      );
+      allow delete: if isOrgStaff(resource.data.organizationId);
     }
 
     match /candidate_notifications/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.recipientUid, resource.data.recipientEmail);
+
+      allow create: if isOrgStaff(request.resource.data.organizationId) ||
+        (isAuthenticated() && request.resource.data.recipientUid == request.auth.uid);
+
+      allow update: if isOrgStaff(resource.data.organizationId) || (
+        isCandidateOwner(resource.data.recipientUid, resource.data.recipientEmail) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt'])
+      );
+      allow delete: if isOrgStaff(resource.data.organizationId);
     }
 
     match /candidate_offers/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail);
+
+      // Only authorized HR/Org staff can create offers
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+
+      // Candidate can only record acceptance/decline/signature, never alter compensation/terms
+      allow update: if isOrgStaff(resource.data.organizationId) || (
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'acceptedAt', 'declinedAt', 'declineReason', 'signature', 'updatedAt'
+        ])
+      );
+      allow delete: if isOrgStaff(resource.data.organizationId);
     }
 
     match /candidate_documents/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail);
+
+      allow create: if isOrgStaff(request.resource.data.organizationId) ||
+        (isAuthenticated() && request.resource.data.candidateUid == request.auth.uid);
+
+      allow update: if isOrgStaff(resource.data.organizationId) || (
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'organizationId', 'reviewedBy', 'reviewedAt', 'reviewerRemarks'
+        ]) &&
+        request.resource.data.status in ['UPLOADED', 'NOT_UPLOADED']
+      );
+      allow delete: if isOrgStaff(resource.data.organizationId);
     }
 
     match /candidate_onboarding/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail);
+
+      allow create: if isOrgStaff(request.resource.data.organizationId);
+      allow update: if isOrgStaff(resource.data.organizationId) || (
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['organizationId', 'hrFinalApproved', 'hrApprovedBy'])
+      );
+      allow delete: if isOrgStaff(resource.data.organizationId);
     }
 
     match /candidate_support_tickets/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        isCandidateOwner(resource.data.candidateUid, resource.data.candidateEmail);
+      allow create: if isAuthenticated() && request.resource.data.candidateUid == request.auth.uid;
+      allow update: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow delete: if isSuperAdmin();
     }
 
-    // Multi-Tenant BYOE Email Collections
+    // =========================================================================
+    // MULTI-TENANT BYOE EMAIL & SERVER-ONLY SECRETS
+    // =========================================================================
+
     match /organization_email_configs/{id} {
-      allow read, write: if true;
+      // Encrypted secrets are written/decrypted via backend Admin SDK; staff can inspect masked config only
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow write: if false;
     }
 
     match /tenant_email_logs/{id} {
-      allow read, write: if true;
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow write: if false;
     }
 
-    // Global Fallback Wildcard Rule for all documents and collections
+    match /admin_mfa_secrets/{uid} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PLATFORM GOVERNANCE, AUDIT LOGS & REVIEWS
+    // =========================================================================
+
+    match /audit_logs/{id} {
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+
+    match /auditLogs/{id} {
+      allow read: if isSuperAdmin();
+      allow create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+
+    match /reviews/{id} {
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow create: if isAuthenticated();
+      allow update, delete: if isOrgStaff(resource.data.organizationId);
+    }
+
+    match /task_submissions/{id} {
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow create: if isAuthenticated();
+      allow update, delete: if isOrgStaff(resource.data.organizationId);
+    }
+
+    match /internship_submissions/{id} {
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow create: if isAuthenticated();
+      allow update, delete: if isOrgStaff(resource.data.organizationId);
+    }
+
+    match /settings/{orgId} {
+      allow read: if isSuperAdmin() || isOrgStaff(orgId);
+      allow write: if isSuperAdmin() || isOrgStaff(orgId);
+    }
+
+    match /subscriptions/{id} {
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow write: if isSuperAdmin();
+    }
+
+    match /invoices/{id} {
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow write: if isSuperAdmin();
+    }
+
+    match /security_incidents/{id} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /emergency_actions/{id} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /support_tickets/{id} {
+      allow read: if isSuperAdmin() || (isAuthenticated() && isOrgStaff(resource.data.organizationId));
+      allow create: if true; // Public demo request & authenticated support tickets
+      allow update, delete: if isSuperAdmin();
+    }
+
+    match /system_config/{id} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    match /platform_releases/{id} {
+      allow read: if isAuthenticated();
+      allow write: if isSuperAdmin();
+    }
+
+    match /subscription_plans/{id} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // Default-deny fallback: reject all unmatched collections/documents
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

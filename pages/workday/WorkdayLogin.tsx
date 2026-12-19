@@ -26,8 +26,9 @@ export const WorkdayLogin: React.FC = () => {
     const requestedRole = queryParams.get('role');
 
     useEffect(() => {
-        if (requestedRole && (requestedRole === 'student' || requestedRole === 'company' || requestedRole === 'admin')) {
-            setRole(requestedRole as Role);
+        // Security: Public signup strictly creates 'student' accounts; privileged roles require admin provisioning
+        if (requestedRole === 'student') {
+            setRole('student');
             setIsSignup(true);
         }
     }, [requestedRole]);
@@ -61,29 +62,7 @@ export const WorkdayLogin: React.FC = () => {
                     });
                 }
             } else {
-                try {
-                    await signInWithEmailAndPassword(auth, email, password);
-                } catch (signErr: any) {
-                    // Auto-provision Super Admin in Firebase Auth if needed
-                    const isSuperAdmin = email.trim().toLowerCase() === 'admin@sentinel.ai' && password === 'password123';
-                    if (isSuperAdmin) {
-                        try {
-                            const cred = await createUserWithEmailAndPassword(auth, email, password);
-                            await saveUserProfile(cred.user.uid, {
-                                userId: cred.user.uid,
-                                name: 'Super Admin',
-                                email: 'admin@sentinel.ai',
-                                role: 'admin',
-                                phone: '+91-9876543210',
-                                createdAt: new Date()
-                            });
-                        } catch {
-                            throw signErr;
-                        }
-                    } else {
-                        throw signErr;
-                    }
-                }
+                await signInWithEmailAndPassword(auth, email, password);
             }
             
             await refreshProfile();

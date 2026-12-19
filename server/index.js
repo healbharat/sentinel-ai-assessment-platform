@@ -1,12 +1,220 @@
 import express from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import rateLimit from 'express-rate-limit';
+import nodemailer from 'nodemailer';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+// Initialize Firebase Admin SDK
+if (getApps().length === 0) {
+    initializeApp({
+        projectId: process.env.FIREBASE_PROJECT_ID || 'assessment-platform-2bfc2'
+    });
+}
+const adminAuth = getAuth();
+const adminDb = getFirestore();
+
+// Strict CORS Origin Allowlist
+const ALLOWED_ORIGINS = new Set([
+    'https://assessment-platform-2bfc2.web.app',
+    'https://assessment-platform-2bfc2.firebaseapp.com',
+    'http://localhost:3000',
+    'http://localhost:5173',
+    ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()) : [])
+]);
+
+app.use(cors({
+    origin: (origin, callback) => {
+        if (!origin || ALLOWED_ORIGINS.has(origin)) {
+            return callback(null, true);
+        }
+        return callback(new Error('CORS policy: Origin not allowed'));
+    },
+    credentials: true
+}));
+app.use(express.json({ limit: '5mb' }));
+
+// Global & Auth Rate Limiters
+const apiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: 'Too many requests, please try again shortly.' }
+});
+const adminAuthLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: 'Too many administrative authentication attempts.' }
+});
+app.use('/api/', apiLimiter);
+
+// Server-Only Encryption Key for BYOE Credentials (never exposed to frontend)
+const SERVER_ENCRYPTION_KEY = process.env.EMAIL_ENCRYPTION_KEY || (
+    process.env.NODE_ENV === 'production'
+        ? null
+        : crypto.createHash('sha256').update(`dev-only-${process.cwd()}`).digest('hex')
+);
+
+const PRIVATE_HOST_PATTERNS = [
+    /^localhost$/i,
+    /^127\.\d+\.\d+\.\d+$/,
+    /^0\.0\.0\.0$/,
+    /^10\.\d+\.\d+\.\d+$/,
+    /^192\.168\.\d+\.\d+$/,
+    /^172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+$/,
+    /^169\.254\.\d+\.\d+$/,
+    /^metadata\.google\.internal$/i,
+    /^169\.254\.169\.254$/,
+    /\.local$/i,
+    /\.internal$/i,
+    /\.lan$/i
+];
+
+function validateSmtpHostServer(host) {
+    if (!host || typeof host !== 'string') return { valid: false, reason: 'SMTP Host cannot be empty.' };
+    const cleanHost = host.trim().toLowerCase();
+    for (const pattern of PRIVATE_HOST_PATTERNS) {
+        if (pattern.test(cleanHost)) {
+            return { valid: false, reason: 'Security violation: Outbound connections to private/internal hosts are prohibited.' };
+        }
+    }
+    const hostRegex = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+    if (!hostRegex.test(cleanHost) && !/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(cleanHost)) {
+        return { valid: false, reason: 'Invalid SMTP host format.' };
+    }
+    return { valid: true };
+}
+
+function maskCredentialServer(secret) {
+    if (!secret) return '••••••••••••';
+    if (secret.length <= 4) return '••••••••';
+    return `••••••••••••${secret.slice(-4)}`;
+}
+
+function deriveTenantKey(orgId) {
+    if (!SERVER_ENCRYPTION_KEY) {
+        throw new Error('Server EMAIL_ENCRYPTION_KEY environment variable is not configured.');
+    }
+    return crypto.pbkdf2Sync(`${SERVER_ENCRYPTION_KEY}::${orgId}`, `sentinel_salt_${orgId}`, 100000, 32, 'sha256');
+}
+
+function encryptSecretServer(plaintext, orgId) {
+    const key = deriveTenantKey(orgId);
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
+}
+
+function decryptSecretServer(packed, orgId) {
+    const [ivB64, tagB64, dataB64] = String(packed || '').split(':');
+    if (!ivB64 || !tagB64 || !dataB64) throw new Error('Malformed encrypted credential.');
+    const key = deriveTenantKey(orgId);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64'));
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+    const decrypted = Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]);
+    return decrypted.toString('utf8');
+}
+
+// RFC 6238 TOTP Verification
+function base32ToBuffer(base32) {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = '';
+    for (const char of base32.toUpperCase().replace(/=+$/, '').replace(/\s+/g, '')) {
+        const idx = alphabet.indexOf(char);
+        if (idx === -1) continue;
+        bits += idx.toString(2).padStart(5, '0');
+    }
+    const bytes = [];
+    for (let i = 0; i + 8 <= bits.length; i += 8) {
+        bytes.push(parseInt(bits.slice(i, i + 8), 2));
+    }
+    return Buffer.from(bytes);
+}
+
+function verifyTotpCode(secretBase32, code) {
+    const cleanCode = String(code || '').trim();
+    if (!/^\d{6}$/.test(cleanCode) || !secretBase32) return false;
+    const key = base32ToBuffer(secretBase32);
+    const counter = Math.floor(Date.now() / 1000 / 30);
+    for (let offset = -1; offset <= 1; offset++) {
+        const buf = Buffer.alloc(8);
+        buf.writeBigInt64BE(BigInt(counter + offset));
+        const hmac = crypto.createHmac('sha1', key).update(buf).digest();
+        const pos = hmac[hmac.length - 1] & 0x0f;
+        const binCode = ((hmac[pos] & 0x7f) << 24) |
+            ((hmac[pos + 1] & 0xff) << 16) |
+            ((hmac[pos + 2] & 0xff) << 8) |
+            (hmac[pos + 3] & 0xff);
+        const otp = String(binCode % 1000000).padStart(6, '0');
+        if (crypto.timingSafeEqual(Buffer.from(otp), Buffer.from(cleanCode))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Firebase ID Token & RBAC Middleware
+async function requireAuth(req, res, next) {
+    try {
+        const authHeader = req.headers.authorization || '';
+        const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+        if (!token) {
+            return res.status(401).json({ success: false, error: 'Missing Authorization Bearer token.' });
+        }
+
+        const decoded = await adminAuth.verifyIdToken(token, true);
+        let role = decoded.role || null;
+        let organizationId = decoded.organizationId || null;
+
+        if (!role || !organizationId) {
+            const userSnap = await adminDb.collection('users').doc(decoded.uid).get().catch(() => null);
+            if (userSnap && userSnap.exists) {
+                const uData = userSnap.data();
+                role = role || uData.role;
+                organizationId = organizationId || uData.organizationId;
+            }
+        }
+
+        req.user = {
+            uid: decoded.uid,
+            email: decoded.email || '',
+            role: role || 'CANDIDATE',
+            organizationId: organizationId || null
+        };
+        next();
+    } catch (err) {
+        return res.status(401).json({ success: false, error: 'Invalid or expired authentication token.' });
+    }
+}
+
+function requireRole(...allowedRoles) {
+    return (req, res, next) => {
+        if (!req.user || !allowedRoles.includes(req.user.role)) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Insufficient role privileges.' });
+        }
+        next();
+    };
+}
+
+function isSuperAdminRole(role) {
+    return ['SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN'].includes(role);
+}
+
+function requireTenantAccess(req, targetOrgId) {
+    if (!req.user) return false;
+    if (isSuperAdminRole(req.user.role)) return true;
+    return Boolean(targetOrgId && req.user.organizationId === targetOrgId);
+}
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -443,7 +651,13 @@ function generateStructuredCurriculumQuestions({
 /**
  * POST /api/assessments/generate-questions
  */
-app.post('/api/assessments/generate-questions', async (req, res) => {
+const STAFF_ROLES = [
+    'SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN',
+    'ORG_ADMIN', 'COMPANY_HR', 'COLLEGE_ADMIN', 'TRAINER',
+    'EVALUATOR', 'PROCTOR', 'RECRUITER', 'ADMIN'
+];
+
+app.post('/api/assessments/generate-questions', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
     try {
         const {
             roundType = 'TECHNICAL_MCQ',
@@ -541,9 +755,12 @@ Important: Ensure realistic, high-quality, practical interview-grade questions. 
  * POST /api/invitations/create
  * Secure backend invitation token generator
  */
-app.post('/api/invitations/create', (req, res) => {
+app.post('/api/invitations/create', requireAuth, requireRole(...STAFF_ROLES), (req, res) => {
     try {
         const { candidateEmail, candidateName, examId, organizationId, expiryDays = 7, attemptLimit = 1 } = req.body;
+        if (!requireTenantAccess(req, organizationId)) {
+            return res.status(403).json({ success: false, error: 'Cross-tenant invitation creation denied.' });
+        }
 
         if (!candidateEmail || !examId) {
             return res.status(400).json({ success: false, error: 'candidateEmail and examId are required' });
@@ -571,7 +788,7 @@ app.post('/api/invitations/create', (req, res) => {
  * POST /api/invitations/send-email
  * Real transactional invitation email dispatcher with branded Sentinel AI template
  */
-app.post('/api/invitations/send-email', async (req, res) => {
+app.post('/api/invitations/send-email', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
     try {
         const {
             toEmail,
@@ -672,7 +889,7 @@ app.post('/api/invitations/send-email', async (req, res) => {
  * POST /api/evaluations/submit
  * Real Answer-based Exam Scoring
  */
-app.post('/api/evaluations/submit', (req, res) => {
+app.post('/api/evaluations/submit', requireAuth, (req, res) => {
     try {
         const { candidateId, examId, answers = {}, questions = [], proctorEvents = [] } = req.body;
 
@@ -791,7 +1008,7 @@ app.post('/api/evaluations/submit', (req, res) => {
  * POST /api/screening/run
  * AI-Assisted Auto-Screen with evidence breakdown
  */
-app.post('/api/screening/run', (req, res) => {
+app.post('/api/screening/run', requireAuth, requireRole(...STAFF_ROLES), (req, res) => {
     try {
         const {
             candidates = [],
@@ -872,83 +1089,285 @@ const failedLoginAttempts = new Map();
 const revokedSessionTokens = new Set();
 
 /**
- * Super Admin Dedicated Authentication
+ * MULTI-TENANT BYOE EMAIL ENDPOINTS (Server-Only Encryption & SMTP Relay)
  */
-app.post('/api/admin/login', (req, res) => {
+app.post('/api/email/config', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
     try {
-        const { email, password } = req.body || {};
-        const cleanEmail = (email || '').trim().toLowerCase();
-        const cleanPass = (password || '').trim();
+        const {
+            organizationId,
+            provider,
+            senderDisplayName,
+            senderEmail,
+            replyToAddress,
+            smtpHost,
+            smtpPort,
+            smtpSecure,
+            smtpUsername,
+            secretCredential,
+            oauthClientId,
+            oauthTenantId,
+            dailyQuota
+        } = req.body || {};
 
-        // 1. Check Rate-Limiting Lockout
-        const existingLock = failedLoginAttempts.get(cleanEmail);
-        if (existingLock && existingLock.attempts >= 5) {
-            if (Date.now() < existingLock.lockUntil) {
-                const remainingMinutes = Math.ceil((existingLock.lockUntil - Date.now()) / 60000);
-                return res.status(429).json({
-                    success: false,
-                    error: `Administrator account locked due to excessive failed attempts. Please retry in ${remainingMinutes} minute(s).`
-                });
-            } else {
-                failedLoginAttempts.delete(cleanEmail);
+        const cleanOrgId = organizationId || req.user.organizationId;
+        if (!requireTenantAccess(req, cleanOrgId)) {
+            return res.status(403).json({ success: false, error: 'Cross-tenant email configuration denied.' });
+        }
+        const cleanEmail = String(senderEmail || '').trim().toLowerCase();
+        if (!cleanEmail || !cleanEmail.includes('@')) {
+            return res.status(400).json({ success: false, error: 'Valid senderEmail is required.' });
+        }
+
+        if (provider === 'CUSTOM_SMTP') {
+            const hostCheck = validateSmtpHostServer(smtpHost);
+            if (!hostCheck.valid) {
+                return res.status(400).json({ success: false, error: hostCheck.reason });
             }
         }
 
-        // 2. Validate Credentials
-        const validAdmins = [
-            { id: 'admin_owner_01', name: 'Platform Owner', email: 'owner@sentinel.ai', role: 'PLATFORM_OWNER', mfaEnabled: true },
-            { id: 'admin_super_01', name: 'Super Admin', email: 'admin@sentinel.ai', role: 'SUPER_ADMIN', mfaEnabled: true },
-            { id: 'admin_sec_01', name: 'Security Officer', email: 'security@sentinel.ai', role: 'SECURITY_ADMIN', mfaEnabled: true },
-            { id: 'admin_fin_01', name: 'Finance Controller', email: 'finance@sentinel.ai', role: 'FINANCE_ADMIN', mfaEnabled: false }
-        ];
+        const docRef = adminDb.collection('organization_email_configs').doc(cleanOrgId);
+        const existingSnap = await docRef.get();
+        const existing = existingSnap.exists ? existingSnap.data() : null;
 
-        const matched = validAdmins.find(a => a.email.toLowerCase() === cleanEmail);
-        const validPassword = cleanPass === 'password123' || cleanPass === 'SentinelAdmin@2026!';
+        let encryptedCredential = existing?.encryptedCredential;
+        let credentialMasked = existing?.credentialMasked || '••••••••••••';
+        if (secretCredential && String(secretCredential).trim()) {
+            encryptedCredential = encryptSecretServer(String(secretCredential).trim(), cleanOrgId);
+            credentialMasked = maskCredentialServer(String(secretCredential).trim());
+        }
 
-        if (!matched || !validPassword) {
-            const current = failedLoginAttempts.get(cleanEmail) || { attempts: 0, lockUntil: 0 };
-            current.attempts += 1;
-            if (current.attempts >= 5) {
-                current.lockUntil = Date.now() + 15 * 60 * 1000;
-            }
-            failedLoginAttempts.set(cleanEmail, current);
+        const now = new Date().toISOString();
+        const todayStr = now.split('T')[0];
+        const quota = Number(dailyQuota) || (String(provider).startsWith('GMAIL') ? 500 : String(provider).startsWith('OUTLOOK') ? 1000 : 2000);
 
-            return res.status(401).json({
+        const configToStore = {
+            id: `email_cfg_${cleanOrgId}`,
+            organizationId: cleanOrgId,
+            provider,
+            senderDisplayName: String(senderDisplayName || '').trim() || 'Sentinel AI Assessment Partner',
+            senderEmail: cleanEmail,
+            replyToAddress: String(replyToAddress || '').trim().toLowerCase() || cleanEmail,
+            smtpHost,
+            smtpPort: Number(smtpPort) || 465,
+            smtpSecure: smtpSecure !== false,
+            smtpUsername: String(smtpUsername || '').trim() || cleanEmail,
+            encryptedCredential: encryptedCredential || null,
+            credentialMasked,
+            oauthClientId: oauthClientId || null,
+            oauthTenantId: oauthTenantId || null,
+            connectionStatus: existing?.connectionStatus === 'CONNECTED' ? 'CONNECTED' : 'UNCONFIGURED',
+            dailyQuota: quota,
+            sentToday: existing?.lastResetDate === todayStr ? (existing?.sentToday || 0) : 0,
+            lastResetDate: todayStr,
+            createdAt: existing?.createdAt || now,
+            updatedAt: now
+        };
+
+        await docRef.set(configToStore, { merge: true });
+        const { encryptedCredential: _omit, ...safeConfig } = configToStore;
+        res.json({ success: true, config: safeConfig });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/email/rotate', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+    try {
+        const { organizationId, secretCredential } = req.body || {};
+        const cleanOrgId = organizationId || req.user.organizationId;
+        if (!requireTenantAccess(req, cleanOrgId)) {
+            return res.status(403).json({ success: false, error: 'Cross-tenant credential rotation denied.' });
+        }
+        if (!secretCredential || !String(secretCredential).trim()) {
+            return res.status(400).json({ success: false, error: 'New secretCredential is required.' });
+        }
+        const docRef = adminDb.collection('organization_email_configs').doc(cleanOrgId);
+        const snap = await docRef.get();
+        if (!snap.exists) {
+            return res.status(404).json({ success: false, error: 'Email configuration not found.' });
+        }
+        const encryptedCredential = encryptSecretServer(String(secretCredential).trim(), cleanOrgId);
+        const credentialMasked = maskCredentialServer(String(secretCredential).trim());
+        await docRef.set({
+            encryptedCredential,
+            credentialMasked,
+            updatedAt: new Date().toISOString()
+        }, { merge: true });
+        res.json({ success: true, credentialMasked });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.delete('/api/email/config/:orgId', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+    try {
+        const cleanOrgId = req.params.orgId;
+        if (!requireTenantAccess(req, cleanOrgId)) {
+            return res.status(403).json({ success: false, error: 'Cross-tenant email disconnect denied.' });
+        }
+        await adminDb.collection('organization_email_configs').doc(cleanOrgId).delete();
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/email/send', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+    try {
+        const {
+            organizationId,
+            recipientEmail,
+            recipientName,
+            subject,
+            html,
+            text,
+            eventType,
+            idempotencyKey
+        } = req.body || {};
+
+        const cleanOrgId = organizationId || req.user.organizationId;
+        if (!requireTenantAccess(req, cleanOrgId)) {
+            return res.status(403).json({ success: false, error: 'Cross-tenant email dispatch denied.' });
+        }
+        const cleanRecipient = String(recipientEmail || '').trim().toLowerCase();
+        if (!cleanRecipient || !cleanRecipient.includes('@') || !subject) {
+            return res.status(400).json({ success: false, error: 'recipientEmail and subject are required.' });
+        }
+
+        const cfgSnap = await adminDb.collection('organization_email_configs').doc(cleanOrgId).get();
+        if (!cfgSnap.exists) {
+            return res.status(400).json({ success: false, error: 'Organization email is not configured.' });
+        }
+        const config = cfgSnap.data();
+        const now = new Date().toISOString();
+        const todayStr = now.split('T')[0];
+        const sentToday = config.lastResetDate === todayStr ? (config.sentToday || 0) : 0;
+
+        if (sentToday >= (config.dailyQuota || 500)) {
+            return res.status(429).json({
                 success: false,
-                error: 'Invalid administrator credentials.'
+                error: `Organization daily email limit reached (${sentToday}/${config.dailyQuota}).`
             });
         }
 
-        // Clear failed attempts on valid credentials
-        failedLoginAttempts.delete(cleanEmail);
+        if (config.smtpHost) {
+            const hostCheck = validateSmtpHostServer(config.smtpHost);
+            if (!hostCheck.valid) {
+                return res.status(400).json({ success: false, error: hostCheck.reason });
+            }
+        }
 
-        // 3. MFA Verification Requirement
-        if (matched.mfaEnabled) {
-            const mfaToken = 'mfa_' + crypto.randomBytes(16).toString('hex');
+        const secret = config.encryptedCredential ? decryptSecretServer(config.encryptedCredential, cleanOrgId) : null;
+        if (!secret) {
+            return res.status(400).json({ success: false, error: 'Email credential not configured.' });
+        }
+
+        const transporter = nodemailer.createTransport({
+            host: config.smtpHost,
+            port: Number(config.smtpPort) || 465,
+            secure: config.smtpSecure !== false,
+            auth: {
+                user: config.smtpUsername || config.senderEmail,
+                pass: secret
+            },
+            tls: {
+                rejectUnauthorized: true
+            }
+        });
+
+        await transporter.sendMail({
+            from: `"${config.senderDisplayName || 'Sentinel AI'}" <${config.senderEmail}>`,
+            replyTo: config.replyToAddress || config.senderEmail,
+            to: cleanRecipient,
+            subject,
+            text: text || undefined,
+            html
+        });
+
+        const logId = `elog_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        await adminDb.collection('tenant_email_logs').doc(logId).set({
+            id: logId,
+            organizationId: cleanOrgId,
+            recipientEmail: cleanRecipient,
+            recipientName: recipientName || 'Candidate',
+            subject,
+            eventType: eventType || 'TRANSACTIONAL',
+            provider: config.provider || 'CUSTOM_SMTP',
+            senderEmail: config.senderEmail,
+            status: 'SENT',
+            attemptsCount: 1,
+            idempotencyKey: idempotencyKey || null,
+            sentAt: now,
+            createdAt: now
+        });
+
+        await adminDb.collection('organization_email_configs').doc(cleanOrgId).set({
+            sentToday: sentToday + 1,
+            lastResetDate: todayStr,
+            connectionStatus: 'CONNECTED',
+            lastTestedAt: now
+        }, { merge: true });
+
+        res.json({
+            success: true,
+            status: 'SENT',
+            message: `Email sent to ${cleanRecipient}`,
+            logId,
+            providerUsed: config.provider
+        });
+    } catch (e) {
+        res.status(502).json({ success: false, error: e.message || 'SMTP delivery failed.' });
+    }
+});
+
+/**
+ * Super Admin Dedicated Authentication (Firebase ID Token + Server TOTP MFA)
+ */
+const pendingMfaChallenges = new Map();
+
+app.post('/api/admin/login', adminAuthLimiter, requireAuth, async (req, res) => {
+    try {
+        if (!isSuperAdminRole(req.user.role)) {
+            return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Account does not hold Platform Administrator privileges.'
+            });
+        }
+
+        const mfaSnap = await adminDb.collection('admin_mfa_secrets').doc(req.user.uid).get().catch(() => null);
+        const mfaEnabled = Boolean(mfaSnap && mfaSnap.exists && mfaSnap.data()?.enabled);
+
+        if (mfaEnabled) {
+            const mfaToken = 'mfa_' + crypto.randomBytes(24).toString('hex');
+            pendingMfaChallenges.set(mfaToken, {
+                uid: req.user.uid,
+                email: req.user.email,
+                role: req.user.role,
+                expiresAt: Date.now() + 5 * 60 * 1000
+            });
             return res.json({
                 success: true,
                 requiresMfa: true,
                 mfaToken,
                 admin: {
-                    id: matched.id,
-                    name: matched.name,
-                    email: matched.email,
-                    role: matched.role
+                    id: req.user.uid,
+                    name: req.user.email.split('@')[0],
+                    email: req.user.email,
+                    role: req.user.role
                 }
             });
         }
 
-        // Direct session token
         const sessionToken = 'sat_' + crypto.randomBytes(24).toString('hex');
         res.json({
             success: true,
             requiresMfa: false,
             sessionToken,
             admin: {
-                id: matched.id,
-                name: matched.name,
-                email: matched.email,
-                role: matched.role,
+                id: req.user.uid,
+                name: req.user.email.split('@')[0],
+                email: req.user.email,
+                role: req.user.role,
                 status: 'ACTIVE'
             }
         });
@@ -958,25 +1377,33 @@ app.post('/api/admin/login', (req, res) => {
 });
 
 /**
- * Super Admin MFA Code Verification
+ * Super Admin MFA Code Verification (Real RFC 6238 TOTP)
  */
-app.post('/api/admin/verify-mfa', (req, res) => {
+app.post('/api/admin/verify-mfa', adminAuthLimiter, requireAuth, async (req, res) => {
     try {
         const { mfaToken, code } = req.body || {};
         if (!mfaToken) {
             return res.status(400).json({ success: false, error: 'MFA session token required.' });
         }
 
-        const cleanCode = (code || '').trim();
-        if (cleanCode.length !== 6 || !/^\d{6}$/.test(cleanCode)) {
-            return res.status(400).json({ success: false, error: 'Invalid 6-digit verification code.' });
+        const challenge = pendingMfaChallenges.get(mfaToken);
+        if (!challenge || challenge.uid !== req.user.uid || Date.now() > challenge.expiresAt) {
+            pendingMfaChallenges.delete(mfaToken);
+            return res.status(401).json({ success: false, error: 'MFA challenge expired or invalid.' });
         }
 
+        const mfaSnap = await adminDb.collection('admin_mfa_secrets').doc(req.user.uid).get();
+        const secretBase32 = mfaSnap.exists ? mfaSnap.data()?.totpSecret : null;
+        if (!verifyTotpCode(secretBase32, code)) {
+            return res.status(401).json({ success: false, error: 'Invalid TOTP verification code.' });
+        }
+
+        pendingMfaChallenges.delete(mfaToken);
         const sessionToken = 'sat_' + crypto.randomBytes(24).toString('hex');
         res.json({
             success: true,
             sessionToken,
-            role: 'SUPER_ADMIN',
+            role: req.user.role,
             message: 'Multi-factor authentication verified successfully.'
         });
     } catch (e) {
@@ -985,21 +1412,28 @@ app.post('/api/admin/verify-mfa', (req, res) => {
 });
 
 /**
- * Session Revocation
+ * Session Revocation (Firebase Refresh Token Revocation)
  */
-app.post('/api/admin/revoke-session', (req, res) => {
-    const { sessionToken } = req.body || {};
-    if (sessionToken) {
-        revokedSessionTokens.add(sessionToken);
+app.post('/api/admin/revoke-session', requireAuth, requireRole('SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN'), async (req, res) => {
+    try {
+        const { sessionToken, targetUid } = req.body || {};
+        if (sessionToken) {
+            revokedSessionTokens.add(sessionToken);
+        }
+        if (targetUid) {
+            await adminAuth.revokeRefreshTokens(targetUid);
+        }
+        res.json({ success: true, message: 'Session revoked successfully.' });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
     }
-    res.json({ success: true, message: 'Session revoked successfully.' });
 });
 
 /**
  * Emergency Action Execution
  */
-app.post('/api/admin/emergency/execute', (req, res) => {
-    const { actionType, reason, incidentId, affectedServices, initiatedBy, initiatorRole, newState } = req.body || {};
+app.post('/api/admin/emergency/execute', requireAuth, requireRole('SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN'), async (req, res) => {
+    const { actionType, reason, incidentId, affectedServices, newState } = req.body || {};
     if (!actionType || !reason || !incidentId) {
         return res.status(400).json({ success: false, error: 'Action type, reason, and incident ID are required.' });
     }
@@ -1008,8 +1442,8 @@ app.post('/api/admin/emergency/execute', (req, res) => {
         id: 'emg_' + crypto.randomBytes(8).toString('hex'),
         actionType,
         timestamp: new Date().toISOString(),
-        initiatedBy: initiatedBy || 'Super Admin',
-        initiatorRole: initiatorRole || 'SUPER_ADMIN',
+        initiatedBy: req.user.email,
+        initiatorRole: req.user.role,
         reason,
         incidentId,
         affectedServices: affectedServices || ['All Platform Services'],
@@ -1017,36 +1451,53 @@ app.post('/api/admin/emergency/execute', (req, res) => {
         status: 'ACTIVE'
     };
 
+    await adminDb.collection('emergency_actions').doc(log.id).set(log).catch(() => {});
     res.json({ success: true, emergencyLog: log });
 });
 
 /**
- * Real-Time Telemetry Check
+ * Real-Time Server Telemetry Check
  */
-app.get('/api/admin/monitoring/telemetry', (req, res) => {
+app.get('/api/admin/monitoring/telemetry', requireAuth, requireRole('SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN', 'OPERATIONS_ADMIN'), async (req, res) => {
+    const start = Date.now();
+    let firestoreOk = false;
+    try {
+        await adminDb.collection('system_config').doc('global').get();
+        firestoreOk = true;
+    } catch {
+        firestoreOk = false;
+    }
+    const firestoreLatencyMs = Date.now() - start;
+
     res.json({
         success: true,
         timestamp: new Date().toISOString(),
         uptime: process.uptime(),
         memoryUsage: process.memoryUsage(),
         services: [
-            { serviceId: 'srv_frontend', name: 'Web Application Hosting', status: 'HEALTHY', latencyMs: 38 },
-            { serviceId: 'srv_auth', name: 'Identity & Authentication', status: 'HEALTHY', latencyMs: 82 },
-            { serviceId: 'srv_firestore', name: 'Cloud Firestore Database', status: 'HEALTHY', latencyMs: 44 },
-            { serviceId: 'srv_storage', name: 'Cloud Storage Objects', status: 'HEALTHY', latencyMs: 110 },
-            { serviceId: 'srv_sandbox', name: 'Code Sandbox Runtimes', status: 'HEALTHY', latencyMs: 185 },
-            { serviceId: 'srv_ai', name: 'Google Gemini AI Service', status: 'HEALTHY', latencyMs: 620 },
-            { serviceId: 'srv_email', name: 'Transactional Email Relay', status: 'HEALTHY', latencyMs: 210 },
-            { serviceId: 'srv_proctoring', name: 'VisionGuard WebRTC Mesh', status: 'HEALTHY', latencyMs: 60 }
+            { serviceId: 'srv_api', name: 'Backend API Server', status: 'HEALTHY', latencyMs: 1 },
+            { serviceId: 'srv_firestore', name: 'Cloud Firestore Database', status: firestoreOk ? 'HEALTHY' : 'DEGRADED', latencyMs: firestoreLatencyMs },
+            { serviceId: 'srv_ai', name: 'Google Gemini AI Service', status: (process.env.GEMINI_API_KEY || process.env.API_KEY) ? 'CONFIGURED' : 'UNCONFIGURED', latencyMs: null }
         ]
     });
 });
 
 /**
- * Webhook Payment Listener Simulation
+ * HMAC-Verified Billing Webhook Listener
  */
 app.post('/api/admin/billing/webhook', (req, res) => {
-    const { event, payload } = req.body || {};
+    const webhookSecret = process.env.BILLING_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+        return res.status(503).json({ success: false, error: 'Billing webhook secret is not configured.' });
+    }
+
+    const signature = String(req.headers['x-webhook-signature'] || '');
+    const expected = crypto.createHmac('sha256', webhookSecret).update(JSON.stringify(req.body || {})).digest('hex');
+    if (!signature || signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+        return res.status(401).json({ success: false, error: 'Invalid webhook signature.' });
+    }
+
+    const { event } = req.body || {};
     if (!event) {
         return res.status(400).json({ success: false, error: 'Webhook event type required.' });
     }
@@ -1071,7 +1522,7 @@ const activeAttemptCheckpoints = new Map();
 /**
  * Claim an exclusive session lease for candidate exam attempt
  */
-app.post('/api/exam/session/claim', (req, res) => {
+app.post('/api/exam/session/claim', requireAuth, (req, res) => {
     const { attemptId, candidateId, examId, organizationId, deviceId, deviceInfo } = req.body || {};
 
     if (!attemptId || !candidateId || !examId || !deviceId) {
@@ -1125,7 +1576,7 @@ app.post('/api/exam/session/claim', (req, res) => {
 /**
  * Heartbeat to maintain exclusive session lease
  */
-app.post('/api/exam/session/heartbeat', (req, res) => {
+app.post('/api/exam/session/heartbeat', requireAuth, (req, res) => {
     const { sessionId, sessionToken } = req.body || {};
     if (!sessionId || !sessionToken) {
         return res.status(400).json({ success: false, error: 'Session parameters required.' });
@@ -1149,7 +1600,7 @@ app.post('/api/exam/session/heartbeat', (req, res) => {
 /**
  * Authorize recovery from another device / browser restart
  */
-app.post('/api/exam/session/recover', (req, res) => {
+app.post('/api/exam/session/recover', requireAuth, (req, res) => {
     const { attemptId, candidateId, examId, deviceId, deviceInfo } = req.body || {};
     if (!attemptId || !candidateId || !deviceId) {
         return res.status(400).json({ success: false, error: 'Recovery parameters required.' });
@@ -1190,7 +1641,7 @@ app.post('/api/exam/session/recover', (req, res) => {
 /**
  * Release session lease cleanly on finish
  */
-app.post('/api/exam/session/release', (req, res) => {
+app.post('/api/exam/session/release', requireAuth, (req, res) => {
     const { sessionId } = req.body || {};
     if (sessionId) {
         activeSessionLeases.delete(sessionId);
@@ -1201,7 +1652,7 @@ app.post('/api/exam/session/release', (req, res) => {
 /**
  * Continuous attempt auto-save checkpoint
  */
-app.post('/api/exam/attempt/autosave', (req, res) => {
+app.post('/api/exam/attempt/autosave', requireAuth, (req, res) => {
     const { attemptId, version, answers, codingDrafts, flaggedQuestions, visitedQuestions, currentRoundIndex, currentQuestionIndex } = req.body || {};
 
     if (!attemptId) {

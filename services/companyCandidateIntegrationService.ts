@@ -678,34 +678,20 @@ export class CompanyCandidateIntegrationService {
         candidateEmail: string;
         candidatePhone?: string;
     }): Promise<{ success: boolean; message: string; bookedSlot?: InterviewSlot }> {
-        const session = await db.getInterviewSession(params.sessionId);
-        if (!session) throw new Error("Interview schedule not found.");
-
-        const slot = session.slots.find(s => s.id === params.slotId);
-        if (!slot) throw new Error("Selected interview slot does not exist.");
-        if (slot.isBooked) throw new Error("This slot has already been reserved by another candidate.");
-
         const now = new Date().toISOString();
         const cleanEmail = params.candidateEmail.trim().toLowerCase();
 
-        // 1. Transaction-safe slot reservation
-        const updatedSlots = session.slots.map(s => {
-            if (s.id === params.slotId) {
-                return {
-                    ...s,
-                    isBooked: true,
-                    bookedBy: {
-                        name: params.candidateName,
-                        email: cleanEmail,
-                        phone: params.candidatePhone || '',
-                        status: 'Scheduled' as any
-                    },
-                    bookedAt: now
-                };
+        // 1. Atomic Firestore transaction-safe slot reservation
+        const { session, bookedSlot: slot } = await db.bookInterviewSlotTransaction(
+            params.sessionId,
+            params.slotId,
+            {
+                name: params.candidateName,
+                email: cleanEmail,
+                phone: params.candidatePhone || '',
+                status: 'Scheduled' as any
             }
-            return s;
-        });
-        await db.updateInterviewSession(session.id, { slots: updatedSlots });
+        );
 
         // 2. Update Candidate Directory Record
         const candidates = await db.getCandidates(session.organizationId);
@@ -777,7 +763,7 @@ export class CompanyCandidateIntegrationService {
         return {
             success: true,
             message: `Interview slot confirmed for ${session.date} at ${slot.timeLabel}.`,
-            bookedSlot: updatedSlots.find(s => s.id === params.slotId)
+            bookedSlot: slot
         };
     }
 

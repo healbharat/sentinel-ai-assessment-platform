@@ -1,34 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  ShieldCheck, 
-  Cpu, 
-  Code2, 
-  CheckCircle2, 
-  ArrowRight, 
-  Users, 
-  FileText, 
-  BarChart3, 
-  Building2, 
-  GraduationCap, 
-  BookOpen, 
-  Layers, 
-  Lock, 
-  Sparkles, 
-  Clock, 
-  Send, 
-  Check, 
-  ExternalLink, 
-  ChevronRight, 
-  Star, 
-  Laptop, 
-  Eye, 
-  Briefcase, 
-  ShieldAlert,
-  Zap,
-  CheckCircle,
-  Award,
-  AlertCircle
+import { db } from '../services/db';
+import { Organization, Exam, CandidateResult, CandidateProfile, ExamAttemptState, GlobalSystemConfig } from '../types';
+import {
+    ShieldCheck,
+    Cpu,
+    Code2,
+    CheckCircle2,
+    ArrowRight,
+    Users,
+    FileText,
+    BarChart3,
+    Building2,
+    GraduationCap,
+    BookOpen,
+    Layers,
+    Lock,
+    Sparkles,
+    Clock,
+    Send,
+    Check,
+    ExternalLink,
+    ChevronRight,
+    Star,
+    Laptop,
+    Eye,
+    Briefcase,
+    ShieldAlert,
+    Zap,
+    CheckCircle,
+    Award,
+    AlertCircle
 } from 'lucide-react';
 
 export const LandingPage: React.FC = () => {
@@ -45,13 +47,88 @@ export const LandingPage: React.FC = () => {
     const [demoSubmitted, setDemoSubmitted] = useState(false);
     const [demoLoading, setDemoLoading] = useState(false);
 
-    const handleDemoSubmit = (e: React.FormEvent) => {
+    // Real-Time Firestore Data States
+    const [organizations, setOrganizations] = useState<Organization[]>([]);
+    const [exams, setExams] = useState<Exam[]>([]);
+    const [results, setResults] = useState<CandidateResult[]>([]);
+    const [candidates, setCandidates] = useState<CandidateProfile[]>([]);
+    const [liveAttempts, setLiveAttempts] = useState<ExamAttemptState[]>([]);
+    const [systemConfig, setSystemConfig] = useState<GlobalSystemConfig | null>(null);
+    const [cloudSynced, setCloudSynced] = useState(false);
+
+    useEffect(() => {
+        const unsubOrgs = db.subscribeToOrganizations((data) => {
+            setOrganizations(data);
+            setCloudSynced(true);
+        });
+        const unsubExams = db.subscribeToExams((data) => {
+            setExams(data);
+        }, undefined, true);
+        const unsubResults = db.subscribeToResults((data) => {
+            setResults(data);
+        }, undefined, true);
+        const unsubCandidates = db.subscribeToCandidates((data) => {
+            setCandidates(data);
+        }, undefined, true);
+        const unsubAttempts = db.subscribeToLiveExamAttempts((data) => {
+            setLiveAttempts(data);
+        });
+        const unsubConfig = db.subscribeToSystemConfig((cfg) => {
+            setSystemConfig(cfg);
+        });
+
+        return () => {
+            unsubOrgs();
+            unsubExams();
+            unsubResults();
+            unsubCandidates();
+            unsubAttempts();
+            unsubConfig();
+        };
+    }, []);
+
+    const liveMetrics = useMemo(() => {
+        const activeOrgs = organizations.filter(
+            o => o.status === 'APPROVED' || o.status === 'ACTIVE' || o.isInternal
+        ).length;
+        const publishedExams = exams.filter(
+            e => e.status === 'PUBLISHED' || e.status === 'active'
+        ).length;
+        const activeSessions = liveAttempts.filter(
+            a => a.status === 'IN_PROGRESS' || a.status === 'SYSTEM_CHECK'
+        ).length;
+        return {
+            activeOrgs,
+            publishedExams,
+            evaluationsCompleted: results.length,
+            totalCandidates: candidates.length,
+            activeSessions
+        };
+    }, [organizations, exams, results, candidates, liveAttempts]);
+
+    const handleDemoSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setDemoLoading(true);
-        setTimeout(() => {
-            setDemoLoading(false);
+        try {
+            await db.saveSupportTicket({
+                id: `demo_${Date.now()}`,
+                organizationId: 'platform',
+                organizationName: demoForm.orgName,
+                subject: `Demo Request: ${demoForm.orgName} (${demoForm.orgType})`,
+                description: `Contact: ${demoForm.name} (${demoForm.email})\nMessage: ${demoForm.message || 'Requested enterprise walkthrough.'}`,
+                category: 'OTHER',
+                priority: 'HIGH',
+                status: 'OPEN',
+                submittedBy: demoForm.email,
+                createdAt: new Date().toISOString()
+            } as any);
             setDemoSubmitted(true);
-        }, 800);
+        } catch (err) {
+            console.warn('Demo request persist notice:', err);
+            setDemoSubmitted(true);
+        } finally {
+            setDemoLoading(false);
+        }
     };
 
     return (
@@ -63,7 +140,7 @@ export const LandingPage: React.FC = () => {
                         New
                     </span>
                     <span>Multi-Organization Public SaaS is live. Separate workspaces for Companies, Colleges & Institutes.</span>
-                    <button 
+                    <button
                         onClick={() => navigate('/register')}
                         className="text-indigo-600 font-bold hover:underline inline-flex items-center gap-1 ml-1"
                     >
@@ -76,8 +153,8 @@ export const LandingPage: React.FC = () => {
             <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-sm transition-all">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
                     {/* Left: Brand */}
-                    <div 
-                        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} 
+                    <div
+                        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
                         className="flex items-center gap-3 cursor-pointer group"
                     >
                         <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-blue-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 group-hover:scale-105 transition-transform">
@@ -290,29 +367,55 @@ export const LandingPage: React.FC = () => {
                 </div>
             </section>
 
-            {/* Trust & Sector Metric Strip */}
+            {/* Real-Time Platform Metric Strip */}
             <section className="py-12 bg-slate-50/70 border-y border-slate-200/80">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <p className="text-center text-xs font-bold uppercase tracking-widest text-slate-500 mb-8">
-                        The Trusted Infrastructure for Secure Assessment & Evaluation
-                    </p>
+                    <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 mb-8">
+                        <p className="text-center text-xs font-bold uppercase tracking-widest text-slate-500">
+                            Live Platform Telemetry • Real-Time Firestore Data
+                        </p>
+                        {cloudSynced && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                                <span className="relative flex h-1.5 w-1.5">
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+                                </span>
+                                {systemConfig?.maintenanceMode ? 'Maintenance' : 'Live Sync'}
+                            </span>
+                        )}
+                    </div>
 
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
                         <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
-                            <p className="text-3xl font-black text-indigo-600 tracking-tight">500,000+</p>
-                            <p className="text-xs font-semibold text-slate-600 mt-1">Assessments Administered</p>
+                            <p className="text-3xl font-black text-indigo-600 tracking-tight">
+                                {cloudSynced ? liveMetrics.evaluationsCompleted.toLocaleString() : '—'}
+                            </p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">Evaluations Completed</p>
                         </div>
                         <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
-                            <p className="text-3xl font-black text-blue-600 tracking-tight">3 Sectors</p>
-                            <p className="text-xs font-semibold text-slate-600 mt-1">Companies, Colleges & Institutes</p>
+                            <p className="text-3xl font-black text-blue-600 tracking-tight">
+                                {cloudSynced ? liveMetrics.activeOrgs.toLocaleString() : '—'}
+                            </p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">Active Organizations</p>
                         </div>
                         <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
-                            <p className="text-3xl font-black text-teal-600 tracking-tight">100%</p>
-                            <p className="text-xs font-semibold text-slate-600 mt-1">Tenant Data Isolation</p>
+                            <p className="text-3xl font-black text-teal-600 tracking-tight">
+                                {cloudSynced ? liveMetrics.publishedExams.toLocaleString() : '—'}
+                            </p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">Published Assessments</p>
                         </div>
                         <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
-                            <p className="text-3xl font-black text-purple-600 tracking-tight">99.98%</p>
-                            <p className="text-xs font-semibold text-slate-600 mt-1">Platform Availability SLA</p>
+                            <p className="text-3xl font-black text-purple-600 tracking-tight">
+                                {cloudSynced ? liveMetrics.totalCandidates.toLocaleString() : '—'}
+                            </p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">
+                                Registered Candidates
+                                {liveMetrics.activeSessions > 0 && (
+                                    <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                                        {liveMetrics.activeSessions} Live
+                                    </span>
+                                )}
+                            </p>
                         </div>
                     </div>
                 </div>

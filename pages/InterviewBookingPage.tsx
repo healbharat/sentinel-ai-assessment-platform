@@ -37,32 +37,19 @@ export const InterviewBookingPage: React.FC = () => {
         if (!selectedSlot || !session) return;
         setIsBooking(true);
 
-        const freshSession = await db.getInterviewSession(session.id);
-        if (!freshSession) return;
-
-        const freshSlot = freshSession.slots.find(s => s.id === selectedSlot.id);
-        if (freshSlot?.isBooked) {
-            alert("This slot was just booked by another candidate. Please choose another available slot.");
-            setSession(freshSession);
+        try {
+            await db.bookInterviewSlotTransaction(session.id, selectedSlot.id, {
+                name,
+                email: email.trim().toLowerCase()
+            });
+            setBookingSuccess(true);
+        } catch (err: any) {
+            alert(err?.message || "This slot was just booked by another candidate. Please choose another available slot.");
+            const refreshed = await db.getInterviewSession(session.id);
+            if (refreshed) setSession(refreshed);
+        } finally {
             setIsBooking(false);
-            return;
         }
-
-        const updatedSlots = freshSession.slots.map(s => {
-            if (s.id === selectedSlot.id) {
-                return {
-                    ...s,
-                    isBooked: true,
-                    bookedBy: { name, email },
-                    bookedAt: new Date().toISOString()
-                };
-            }
-            return s;
-        });
-
-        await db.updateInterviewSession(session.id, { slots: updatedSlots });
-        setBookingSuccess(true);
-        setIsBooking(false);
     };
 
     if (loading) {
