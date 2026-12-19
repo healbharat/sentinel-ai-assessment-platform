@@ -5,7 +5,6 @@ import { db } from '../services/firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { Button } from '../components/ui/Button';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
-import { CHART_DATA_PERFORMANCE, CHART_DATA_HIRING_FUNNEL, MOCK_CANDIDATES, MOCK_CANDIDATE_PROFILES } from '../constants';
 import { useAuth } from '../contexts/AuthContext';
 import { useSettings } from '../contexts/SettingsContext';
 import { UserRole } from '../types';
@@ -115,51 +114,47 @@ export const Dashboard: React.FC = () => {
 
     const loadInitial = async () => {
       const cands = await dbService.getCandidates(orgId, isSuperAdmin);
-      const displayCandidates = cands.length > 0 ? cands : (isSuperAdmin ? MOCK_CANDIDATE_PROFILES : []);
-      setCandidates(displayCandidates);
+      setCandidates(cands);
       setStats(prev => ({
         ...prev,
-        totalCandidates: displayCandidates.length
+        totalCandidates: cands.length
       }));
     };
     loadInitial();
 
     const unsubResults = dbService.subscribeToResults((resList) => {
       setStats(prev => ({ ...prev, debugCounts: { ...prev.debugCounts, results: resList.length } }));
-      const displayResults = resList.length > 0 ? resList : (isSuperAdmin ? MOCK_CANDIDATES : []);
-      setResults(displayResults);
+      setResults(resList);
 
-      const totalScore = displayResults.reduce((acc, curr) => acc + (curr.score || 0), 0);
-      const totalCheat = displayResults.reduce((acc, curr) => acc + (curr.cheatScore || 0), 0);
-      const avgScore = displayResults.length ? Math.round(totalScore / displayResults.length) : 0;
-      const avgCheat = displayResults.length ? (totalCheat / displayResults.length).toFixed(1) : '0';
+      const totalScore = resList.reduce((acc, curr) => acc + (curr.score || 0), 0);
+      const totalCheat = resList.reduce((acc, curr) => acc + (curr.cheatScore || 0), 0);
+      const avgScore = resList.length ? Math.round(totalScore / resList.length) : 0;
+      const avgCheat = resList.length ? (totalCheat / resList.length).toFixed(1) : '0';
 
-      const totalMcq = displayResults.reduce((acc, curr) => acc + (curr.breakdown?.mcq || 0), 0);
-      const totalCoding = displayResults.reduce((acc, curr) => acc + (curr.breakdown?.coding || 0), 0);
-      const avgMcq = displayResults.length ? Math.round(totalMcq / displayResults.length) : 0;
-      const avgCoding = displayResults.length ? Math.round(totalCoding / displayResults.length) : 0;
+      const totalMcq = resList.reduce((acc, curr) => acc + (curr.breakdown?.mcq || 0), 0);
+      const totalCoding = resList.reduce((acc, curr) => acc + (curr.breakdown?.coding || 0), 0);
+      const avgMcq = resList.length ? Math.round(totalMcq / resList.length) : 0;
+      const avgCoding = resList.length ? Math.round(totalCoding / resList.length) : 0;
 
       setPerformanceData([
-        { name: 'Technical', score: avgMcq || 78 },
-        { name: 'Coding', score: avgCoding || 84 },
-        { name: 'Aptitude', score: Math.round((avgMcq || 75) * 0.9) },
-        { name: 'Behavioral', score: 82 }
+        { name: 'Technical', score: avgMcq },
+        { name: 'Coding', score: avgCoding },
+        { name: 'Overall', score: avgScore }
       ]);
 
       setStats(prev => ({
         ...prev,
-        avgScore: avgScore || 82,
+        avgScore,
         avgCheatScore: Number(avgCheat)
       }));
     }, orgId, isSuperAdmin);
 
     const unsubCandidates = dbService.subscribeToCandidates((list) => {
       setStats(prev => ({ ...prev, debugCounts: { ...prev.debugCounts, candidates: list.length } }));
-      const displayCandidates = list.length > 0 ? list : (isSuperAdmin ? MOCK_CANDIDATE_PROFILES : []);
-      setCandidates(displayCandidates);
+      setCandidates(list);
       setStats(prev => ({
         ...prev,
-        totalCandidates: displayCandidates.length
+        totalCandidates: list.length
       }));
     }, orgId, isSuperAdmin);
 
@@ -170,16 +165,18 @@ export const Dashboard: React.FC = () => {
   }, [user]);
 
   useEffect(() => {
-    const applied = candidates.length;
-    const assessment = results.length;
+    const invited = candidates.length;
+    const screened = candidates.filter(c => c.screeningStatus && c.screeningStatus !== 'PENDING').length;
+    const assessed = results.length;
+    const shortlisted = results.filter(r => r.status === 'Shortlisted' || r.status === 'Selected').length;
     const selected = results.filter(r => r.status === 'Selected').length;
 
     setFunnelData([
-      { stage: 'Applied', count: applied || 45 },
-      { stage: 'Screened', count: Math.round((applied || 45) * 0.7) },
-      { stage: 'Assessment', count: assessment || 28 },
-      { stage: 'Interview', count: (selected || 8) + 4 },
-      { stage: 'Offer', count: selected || 8 }
+      { stage: 'Invited', count: invited },
+      { stage: 'Screened', count: screened },
+      { stage: 'Assessed', count: assessed },
+      { stage: 'Shortlisted', count: shortlisted },
+      { stage: 'Selected', count: selected }
     ]);
   }, [candidates, results]);
 
@@ -443,7 +440,7 @@ export const Dashboard: React.FC = () => {
             </div>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={funnelData.length > 0 ? funnelData : CHART_DATA_HIRING_FUNNEL}>
+                <AreaChart data={funnelData}>
                   <defs>
                     <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#2563EB" stopOpacity={0.25} />
@@ -476,7 +473,7 @@ export const Dashboard: React.FC = () => {
             </div>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={performanceData.length > 0 ? performanceData : CHART_DATA_PERFORMANCE} layout="vertical" barSize={24}>
+                <BarChart data={performanceData} layout="vertical" barSize={24}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#F1F5F9" />
                   <XAxis type="number" domain={[0, 100]} tick={{ fill: '#64748B', fontSize: 11 }} />
                   <YAxis dataKey="name" type="category" width={85} axisLine={false} tickLine={false} tick={{ fill: '#334155', fontSize: 12, fontWeight: 500 }} />
