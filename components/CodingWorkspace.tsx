@@ -63,6 +63,159 @@ export interface CodingWorkspaceProps {
 
 type ConsoleTab = 'stdin' | 'stdout' | 'stderr' | 'compiler' | 'testcases' | 'details' | 'history' | 'preview';
 
+interface ConsoleTabPanelProps {
+    activeTab: ConsoleTab;
+    customInput: string;
+    onCustomInputChange: (val: string) => void;
+    onRunCustomInput: () => void;
+    isRunning: boolean;
+    executionState: ConsoleExecutionState;
+    visibleTestCases: any[];
+    submissions: CodingSubmissionRecord[];
+    verdictColor: (v?: CodingExecutionVerdict) => string;
+    previewSrcDoc: string;
+}
+
+const ConsoleTabPanel: React.FC<ConsoleTabPanelProps> = ({
+    activeTab,
+    customInput,
+    onCustomInputChange,
+    onRunCustomInput,
+    isRunning,
+    executionState,
+    visibleTestCases,
+    submissions,
+    verdictColor,
+    previewSrcDoc
+}) => {
+    switch (activeTab) {
+        case 'stdin':
+            return (
+                <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                        <span className="text-slate-400 text-[11px]">Standard Input (STDIN) for Custom Execution:</span>
+                        <button
+                            type="button"
+                            onClick={onRunCustomInput}
+                            disabled={isRunning}
+                            className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-sans font-semibold text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                            <Play className="w-3 h-3" /> Run Custom Input
+                        </button>
+                    </div>
+                    <textarea
+                        rows={5}
+                        value={customInput}
+                        onChange={(e) => onCustomInputChange(e.target.value)}
+                        placeholder="Enter custom stdin lines here..."
+                        className="w-full p-2 rounded bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:border-blue-500"
+                    />
+                </div>
+            );
+        case 'stdout':
+            return <pre className="whitespace-pre-wrap text-emerald-300">{executionState.stdout || 'No standard output.'}</pre>;
+        case 'stderr':
+            return <pre className="whitespace-pre-wrap text-red-300">{executionState.stderr || 'No standard error.'}</pre>;
+        case 'compiler':
+            return <pre className="whitespace-pre-wrap text-amber-300">{executionState.compileOutput || 'No compiler diagnostics.'}</pre>;
+        case 'testcases':
+            return (
+                <div className="space-y-2 font-sans">
+                    {executionState.testCaseResults.length > 0 ? (
+                        executionState.testCaseResults.map((tc, idx) => (
+                            <div key={idx} className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1">
+                                <div className="flex items-center justify-between">
+                                    <span className="font-semibold text-slate-200 inline-flex items-center gap-1.5">
+                                        {tc.passed ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <XCircle className="w-3.5 h-3.5 text-red-400" />}
+                                        {tc.isHidden ? `Hidden Test Case #${idx + 1}` : `Sample Test Case #${idx + 1}`}
+                                    </span>
+                                    <span className="text-[11px] text-slate-400">{tc.verdict} {tc.runtimeMs ? `• ${tc.runtimeMs}ms` : ''}</span>
+                                </div>
+                                {!tc.isHidden && (
+                                    <div className="grid grid-cols-2 gap-2 text-[11px] font-mono pt-1">
+                                        <div>
+                                            <span className="text-slate-500 block">Expected:</span>
+                                            <pre className="text-slate-200 bg-slate-950 p-1.5 rounded">{String(tc.expected ?? '')}</pre>
+                                        </div>
+                                        <div>
+                                            <span className="text-slate-500 block">Actual:</span>
+                                            <pre className="text-slate-200 bg-slate-950 p-1.5 rounded">{String(tc.actual ?? tc.error ?? '')}</pre>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        ))
+                    ) : visibleTestCases.length > 0 ? (
+                        visibleTestCases.map((tc, idx) => (
+                            <div key={idx} className="p-2 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono">
+                                <span className="text-slate-400 block mb-1">Sample #{idx + 1} Input: {tc.input}</span>
+                                <span className="text-slate-400 block">Expected Output: {tc.output}</span>
+                            </div>
+                        ))
+                    ) : (
+                        <p className="text-slate-400">No sample test cases configured. Use Custom Input or Run Code.</p>
+                    )}
+                </div>
+            );
+        case 'details':
+            return (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-sans">
+                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Verdict</span>
+                        <strong className="text-slate-100">{executionState.verdict || 'N/A'}</strong>
+                    </div>
+                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Exit Code</span>
+                        <strong className="text-slate-100">{executionState.exitCode ?? 'N/A'}</strong>
+                    </div>
+                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Execution Time</span>
+                        <strong className="text-slate-100">{executionState.runtimeMs ?? 0} ms</strong>
+                    </div>
+                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
+                        <span className="text-[10px] text-slate-400 block">Peak Memory</span>
+                        <strong className="text-slate-100">{executionState.memoryKb ?? 0} KB</strong>
+                    </div>
+                </div>
+            );
+        case 'history':
+            return (
+                <div className="space-y-1.5 font-sans">
+                    {submissions.length === 0 ? (
+                        <p className="text-slate-400">No submissions recorded yet for this question.</p>
+                    ) : (
+                        submissions.map(sub => (
+                            <div key={sub.id} className="p-2 rounded bg-slate-900 border border-slate-800 flex items-center justify-between text-[11px]">
+                                <div className="flex items-center gap-2">
+                                    <FileCode2 className="w-3.5 h-3.5 text-blue-400" />
+                                    <span className="font-semibold text-slate-200">{sub.language}</span>
+                                    <span className="text-slate-400">{sub.passedCount}/{sub.totalCount} cases • {sub.earnedMarks}/{sub.maxMarks} marks</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${verdictColor(sub.verdict)}`}>{sub.verdict}</span>
+                                    <span className="text-slate-500 flex items-center gap-1"><History className="w-3 h-3" /> {new Date(sub.submittedAt).toLocaleTimeString()}</span>
+                                </div>
+                            </div>
+                        ))
+                    )}
+                </div>
+            );
+        case 'preview':
+            return (
+                <div className="h-44 rounded overflow-hidden border border-slate-700 bg-white">
+                    <iframe
+                        title="Isolated HTML/CSS/JS Preview"
+                        sandbox="allow-scripts"
+                        srcDoc={previewSrcDoc}
+                        className="w-full h-full border-0"
+                    />
+                </div>
+            );
+        default:
+            return null;
+    }
+};
+
 export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
     question,
     code,
@@ -112,6 +265,25 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
     };
 
     const visibleTestCases = (question.testCases || []).filter(tc => !tc.hidden && !tc.isHidden);
+
+    const buildPreviewSrcDoc = (): string => {
+        const safeCss = (projectFiles['styles.css'] || '').replace(/<\/style/gi, '<\\/style');
+        const safeHtml =
+            projectFiles['index.html'] ||
+            (language === 'html'
+                ? code
+                : '<p style="font-family:sans-serif;padding:12px;color:#475569">Add index.html to preview HTML/CSS/JS output.</p>');
+        const safeJs = (language === 'javascript' ? code : projectFiles['app.js'] || '').replace(/<\/script/gi, '<\\/script');
+        return [
+            '<!DOCTYPE html><html><head>',
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; font-src data:;" />',
+            `<style>${safeCss}</style>`,
+            '</head><body>',
+            safeHtml,
+            `<script>${safeJs}</script>`,
+            '</body></html>'
+        ].join('');
+    };
 
     const verdictColor = (v?: CodingExecutionVerdict) => {
         if (!v) return 'bg-slate-100 text-slate-700 border-slate-200';
@@ -360,133 +532,18 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                                     </div>
                                 )}
 
-                                {(activeTab as string) === 'stdin' && (
-                                    <div className="space-y-2">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-slate-400 text-[11px]">Standard Input (STDIN) for Custom Execution:</span>
-                                            <button
-                                                type="button"
-                                                onClick={onRunCustomInput}
-                                                disabled={isRunning}
-                                                className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-sans font-semibold text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
-                                            >
-                                                <Play className="w-3 h-3" /> Run Custom Input
-                                            </button>
-                                        </div>
-                                        <textarea
-                                            rows={5}
-                                            value={customInput}
-                                            onChange={(e) => onCustomInputChange(e.target.value)}
-                                            placeholder="Enter custom stdin lines here..."
-                                            className="w-full p-2 rounded bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:border-blue-500"
-                                        />
-                                    </div>
-                                )}
-
-                                {(activeTab as string) === 'stdout' && (
-                                    <pre className="whitespace-pre-wrap text-emerald-300">{executionState.stdout || 'No standard output.'}</pre>
-                                )}
-
-                                {(activeTab as string) === 'stderr' && (
-                                    <pre className="whitespace-pre-wrap text-red-300">{executionState.stderr || 'No standard error.'}</pre>
-                                )}
-
-                                {(activeTab as string) === 'compiler' && (
-                                    <pre className="whitespace-pre-wrap text-amber-300">{executionState.compileOutput || 'No compiler diagnostics.'}</pre>
-                                )}
-
-                                {(activeTab as string) === 'testcases' && (
-                                    <div className="space-y-2 font-sans">
-                                        {executionState.testCaseResults.length > 0 ? (
-                                            executionState.testCaseResults.map((tc, idx) => (
-                                                <div key={idx} className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1">
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="font-semibold text-slate-200 inline-flex items-center gap-1.5">
-                                                            {tc.passed ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <XCircle className="w-3.5 h-3.5 text-red-400" />}
-                                                            {tc.isHidden ? `Hidden Test Case #${idx + 1}` : `Sample Test Case #${idx + 1}`}
-                                                        </span>
-                                                        <span className="text-[11px] text-slate-400">{tc.verdict} {tc.runtimeMs ? `• ${tc.runtimeMs}ms` : ''}</span>
-                                                    </div>
-                                                    {!tc.isHidden && (
-                                                        <div className="grid grid-cols-2 gap-2 text-[11px] font-mono pt-1">
-                                                            <div>
-                                                                <span className="text-slate-500 block">Expected:</span>
-                                                                <pre className="text-slate-200 bg-slate-950 p-1.5 rounded">{String(tc.expected ?? '')}</pre>
-                                                            </div>
-                                                            <div>
-                                                                <span className="text-slate-500 block">Actual:</span>
-                                                                <pre className="text-slate-200 bg-slate-950 p-1.5 rounded">{String(tc.actual ?? tc.error ?? '')}</pre>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            ))
-                                        ) : visibleTestCases.length > 0 ? (
-                                            visibleTestCases.map((tc, idx) => (
-                                                <div key={idx} className="p-2 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono">
-                                                    <span className="text-slate-400 block mb-1">Sample #{idx + 1} Input: {tc.input}</span>
-                                                    <span className="text-slate-400 block">Expected Output: {tc.output}</span>
-                                                </div>
-                                            ))
-                                        ) : (
-                                            <p className="text-slate-400">No sample test cases configured. Use Custom Input or Run Code.</p>
-                                        )}
-                                    </div>
-                                )}
-
-                                {(activeTab as string) === 'details' && (
-                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-sans">
-                                        <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                                            <span className="text-[10px] text-slate-400 block">Verdict</span>
-                                            <strong className="text-slate-100">{executionState.verdict || 'N/A'}</strong>
-                                        </div>
-                                        <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                                            <span className="text-[10px] text-slate-400 block">Exit Code</span>
-                                            <strong className="text-slate-100">{executionState.exitCode ?? 'N/A'}</strong>
-                                        </div>
-                                        <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                                            <span className="text-[10px] text-slate-400 block">Execution Time</span>
-                                            <strong className="text-slate-100">{executionState.runtimeMs ?? 0} ms</strong>
-                                        </div>
-                                        <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                                            <span className="text-[10px] text-slate-400 block">Peak Memory</span>
-                                            <strong className="text-slate-100">{executionState.memoryKb ?? 0} KB</strong>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {(activeTab as string) === 'history' && (
-                                    <div className="space-y-1.5 font-sans">
-                                        {submissions.length === 0 ? (
-                                            <p className="text-slate-400">No submissions recorded yet for this question.</p>
-                                        ) : (
-                                            submissions.map(sub => (
-                                                <div key={sub.id} className="p-2 rounded bg-slate-900 border border-slate-800 flex items-center justify-between text-[11px]">
-                                                    <div className="flex items-center gap-2">
-                                                        <FileCode2 className="w-3.5 h-3.5 text-blue-400" />
-                                                        <span className="font-semibold text-slate-200">{sub.language}</span>
-                                                        <span className="text-slate-400">{sub.passedCount}/{sub.totalCount} cases • {sub.earnedMarks}/{sub.maxMarks} marks</span>
-                                                    </div>
-                                                    <div className="flex items-center gap-2">
-                                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${verdictColor(sub.verdict)}`}>{sub.verdict}</span>
-                                                        <span className="text-slate-500 flex items-center gap-1"><History className="w-3 h-3" /> {new Date(sub.submittedAt).toLocaleTimeString()}</span>
-                                                    </div>
-                                                </div>
-                                            ))
-                                        )}
-                                    </div>
-                                )}
-
-                                {(activeTab as string) === 'preview' && (
-                                    <div className="h-44 rounded overflow-hidden border border-slate-700 bg-white">
-                                        <iframe
-                                            title="Isolated HTML/CSS/JS Preview"
-                                            sandbox="allow-scripts"
-                                            srcDoc={`<!DOCTYPE html><html><head><style>${projectFiles['styles.css'] || ''}</style></head><body>${projectFiles['index.html'] || (language === 'html' ? code : '<p style="font-family:sans-serif;padding:12px;color:#475569">Add index.html to preview HTML/CSS/JS output.</p>')}<script>${language === 'javascript' ? code : (projectFiles['app.js'] || '')}</script></body></html>`}
-                                            className="w-full h-full border-0"
-                                        />
-                                    </div>
-                                )}
+                                <ConsoleTabPanel
+                                    activeTab={activeTab}
+                                    customInput={customInput}
+                                    onCustomInputChange={onCustomInputChange}
+                                    onRunCustomInput={onRunCustomInput}
+                                    isRunning={isRunning}
+                                    executionState={executionState}
+                                    visibleTestCases={visibleTestCases}
+                                    submissions={submissions}
+                                    verdictColor={verdictColor}
+                                    previewSrcDoc={activeTab === 'preview' ? buildPreviewSrcDoc() : ''}
+                                />
                             </div>
                         )}
                     </div>

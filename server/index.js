@@ -2255,6 +2255,24 @@ app.post('/api/exam/incident', requireAuth, async (req, res) => {
 });
 
 /**
+ * Strip any client-supplied grading fields from coding drafts so final scores
+ * can never be influenced by forged client draft payloads.
+ */
+function sanitizeCodingDrafts(rawDrafts) {
+    if (!rawDrafts || typeof rawDrafts !== 'object') return {};
+    const clean = {};
+    for (const [qId, draft] of Object.entries(rawDrafts)) {
+        if (!draft || typeof draft !== 'object') continue;
+        clean[qId] = {
+            code: typeof draft.code === 'string' ? draft.code : '',
+            language: typeof draft.language === 'string' ? draft.language : 'javascript',
+            updatedAt: typeof draft.updatedAt === 'string' ? draft.updatedAt : new Date().toISOString()
+        };
+    }
+    return clean;
+}
+
+/**
  * Server-authoritative atomic final exam submission & grading
  */
 app.post('/api/exam/submit', requireAuth, async (req, res) => {
@@ -2264,6 +2282,7 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
             return res.status(400).json({ success: false, error: 'attemptId is required.' });
         }
 
+        const sanitizedBodyDrafts = bodyDrafts ? sanitizeCodingDrafts(bodyDrafts) : null;
         const attemptRef = adminDb.collection('exam_attempts').doc(attemptId);
         const submittedAt = new Date().toISOString();
 
@@ -2290,7 +2309,7 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
                 status: 'SUBMITTED',
                 submittedAt,
                 answers: bodyAnswers || data.answers || {},
-                codingDrafts: bodyDrafts || data.codingDrafts || {}
+                codingDrafts: sanitizedBodyDrafts || sanitizeCodingDrafts(data.codingDrafts)
             });
             return data;
         });
@@ -2302,7 +2321,7 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
         const exam = { id: examSnap.id, ...examSnap.data() };
 
         const finalAnswers = bodyAnswers || attempt.answers || {};
-        const finalDrafts = bodyDrafts || attempt.codingDrafts || {};
+        const finalDrafts = sanitizedBodyDrafts || sanitizeCodingDrafts(attempt.codingDrafts);
 
         let totalPossible = 0;
         let pointsEarned = 0;
@@ -2331,7 +2350,7 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
                         .catch(() => null);
                     const matchingSub = existingSubSnap?.docs
                         .map(d => d.data())
-                        .filter(s => !s.attemptId || s.attemptId === attemptId)
+                        .filter(s => s.attemptId === attemptId)
                         .sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''))[0];
 
                     if (matchingSub && matchingSub.verdict !== 'PENDING_EVALUATION') {

@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../services/db';
+import { auth } from '../services/firebase';
+import { fetchVerifiedRuntimes, CODING_LANGUAGE_REGISTRY, CodingLanguageSpec } from '../services/codingRuntimeRegistry';
+import type { CodingWorkspaceProps } from '../components/CodingWorkspace';
+
+const CodingWorkspace = React.lazy<React.ComponentType<CodingWorkspaceProps>>(() =>
+    import('../components/CodingWorkspace').then(m => ({ default: m.CodingWorkspace }))
+);
 import { Button } from '../components/ui/Button';
 import { 
     RoundConfig, 
@@ -223,6 +230,38 @@ export const CreateAssessment: React.FC = () => {
     // Dynamic Rounds State
     const [rounds, setRounds] = useState<RoundConfig[]>(ROUND_PRESETS[0].rounds);
     const [expandedRoundId, setExpandedRoundId] = useState<string | null>(rounds[0]?.id || null);
+
+    // Coding capability check (verified from backend /api/exam/code/runtimes)
+    const [codingCapabilities, setCodingCapabilities] = useState<{
+        loaded: boolean;
+        sandboxEnabled: boolean;
+        runtimes: CodingLanguageSpec[];
+    }>({
+        loaded: false,
+        sandboxEnabled: false,
+        runtimes: CODING_LANGUAGE_REGISTRY
+    });
+
+    // IDE Preview Modal State (works offline without a live compiler)
+    const [idePreviewQuestion, setIdePreviewQuestion] = useState<Question | null>(null);
+    const [idePreviewCode, setIdePreviewCode] = useState<string>('');
+    const [idePreviewLang, setIdePreviewLang] = useState<string>('javascript');
+    const [idePreviewInput, setIdePreviewInput] = useState<string>('');
+
+    useEffect(() => {
+        let mounted = true;
+        auth.currentUser?.getIdToken().catch(() => undefined).then((tok) => {
+            fetchVerifiedRuntimes(tok).then((res) => {
+                if (!mounted) return;
+                setCodingCapabilities({
+                    loaded: true,
+                    sandboxEnabled: res.sandboxEnabled,
+                    runtimes: res.runtimes
+                });
+            });
+        });
+        return () => { mounted = false; };
+    }, []);
 
     // Save & Publish State
     const [isSaving, setIsSaving] = useState(false);
@@ -658,8 +697,8 @@ export const CreateAssessment: React.FC = () => {
                 r.type === RoundType.LIVE_CODING ||
                 (r.questions || []).some(q => q.type === QuestionType.CODING)
         );
-        if (hasCodingRoundOrQuestion) {
-            alert('Automated coding execution is currently disabled pending isolated sandbox infrastructure approval. Remove coding rounds/questions before publishing.');
+        if (hasCodingRoundOrQuestion && !codingCapabilities.sandboxEnabled) {
+            alert('Live coding execution is currently disabled on the backend sandbox. You can save this assessment as a draft and preview the IDE, or enable the isolated sandbox before publishing live coding rounds.');
             return;
         }
 
@@ -790,12 +829,21 @@ export const CreateAssessment: React.FC = () => {
                 </div>
 
                 {/* Sub-Tabs Navigation */}
-                <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>
-                        <strong>Automated Coding Execution Unavailable:</strong> Container-isolated coding execution is disabled pending infrastructure approval. Coding rounds and coding questions cannot be scheduled or published.
-                    </span>
-                </div>
+                {codingCapabilities.loaded && codingCapabilities.sandboxEnabled ? (
+                    <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-900 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                            <strong>Live Coding Sandbox Active:</strong> {codingCapabilities.runtimes.filter(r => r.available).length} verified compiler runtimes ready for coding assessments.
+                        </span>
+                    </div>
+                ) : (
+                    <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                            <strong>Live Compiler Offline (Draft &amp; Preview Mode):</strong> HR can create coding questions, configure coding rounds, save drafts, and preview the IDE. Live candidate execution remains disabled until the isolated sandbox host is verified and active.
+                        </span>
+                    </div>
+                )}
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-6 text-xs font-semibold border-t border-slate-100">
                     <button
                         onClick={() => setActiveTab('details')}
@@ -1521,7 +1569,9 @@ export const CreateAssessment: React.FC = () => {
                                         <option value={RoundType.LOGICAL}>Logical Reasoning</option>
                                         <option value={RoundType.VERBAL}>Verbal Ability</option>
                                         <option value={RoundType.TECHNICAL_MCQ}>Technical Core MCQ</option>
-                                        <option value={RoundType.LIVE_CODING} disabled>Live Algorithmic Coding (Unavailable — Sandbox Disabled)</option>
+                                        <option value={RoundType.LIVE_CODING}>
+                                            Live Algorithmic Coding{!codingCapabilities.sandboxEnabled ? ' (Draft / Preview Only — Sandbox Offline)' : ''}
+                                        </option>
                                         <option value={RoundType.PROGRAMMING}>Programming Foundations</option>
                                         <option value={RoundType.DATABASE_SQL}>Database & SQL Querying</option>
                                         <option value={RoundType.SYSTEM_DESIGN}>System Architecture & Design</option>
@@ -1734,16 +1784,12 @@ export const CreateAssessment: React.FC = () => {
                                 <div className="flex items-center justify-between pt-2">
                                     <div className="flex items-center gap-3">
                                         <span className="font-semibold text-slate-700">Question Formats:</span>
-                                        {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE].map(t => {
-                                            const isCodingDisabled = t === QuestionType.CODING;
-                                            return (
-                                                <label key={t} className={`flex items-center gap-1.5 ${isCodingDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                                        {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE].map(t => (
+                                                <label key={t} className="flex items-center gap-1.5 cursor-pointer">
                                                     <input
                                                         type="checkbox"
-                                                        disabled={isCodingDisabled}
-                                                        checked={!isCodingDisabled && aiSelectedTypes.includes(t)}
+                                                        checked={aiSelectedTypes.includes(t)}
                                                         onChange={(e) => {
-                                                            if (isCodingDisabled) return;
                                                             if (e.target.checked) {
                                                                 setAiSelectedTypes([...aiSelectedTypes, t]);
                                                             } else if (aiSelectedTypes.length > 1) {
@@ -1752,10 +1798,9 @@ export const CreateAssessment: React.FC = () => {
                                                         }}
                                                         className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                                                     />
-                                                    <span className="text-slate-800">{isCodingDisabled ? `${t} (Unavailable)` : t}</span>
+                                                    <span className="text-slate-800">{t}</span>
                                                 </label>
-                                            );
-                                        })}
+                                        ))}
                                     </div>
 
                                     <Button
@@ -2045,25 +2090,19 @@ export const CreateAssessment: React.FC = () => {
 
                         {/* Type Selector Tabs */}
                         <div className="px-6 pt-4 flex gap-4 border-b border-slate-100 text-xs font-semibold">
-                            {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE, QuestionType.SCENARIO].map(t => {
-                                const isCodingDisabled = t === QuestionType.CODING;
-                                return (
+                            {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE, QuestionType.SCENARIO].map(t => (
                                     <button
                                         key={t}
-                                        disabled={isCodingDisabled}
-                                        onClick={() => !isCodingDisabled && setManualQuestionType(t)}
+                                        onClick={() => setManualQuestionType(t)}
                                         className={`pb-2.5 border-b-2 transition-colors ${
-                                            isCodingDisabled
-                                                ? 'border-transparent text-slate-300 cursor-not-allowed'
-                                                : manualQuestionType === t
-                                                    ? 'border-blue-600 text-blue-600'
-                                                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                                            manualQuestionType === t
+                                                ? 'border-blue-600 text-blue-600'
+                                                : 'border-transparent text-slate-500 hover:text-slate-800'
                                         }`}
                                     >
-                                        {isCodingDisabled ? `${t} (Unavailable)` : t}
+                                        {t}
                                     </button>
-                                );
-                            })}
+                            ))}
                         </div>
 
                         {/* Form Fields */}
@@ -2299,13 +2338,101 @@ export const CreateAssessment: React.FC = () => {
                         </div>
 
                         {/* Modal Footer */}
-                        <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
-                            <Button variant="secondary" size="sm" onClick={() => setManualModalRoundId(null)}>
-                                Cancel
-                            </Button>
-                            <Button variant="primary" size="sm" onClick={handleSaveManualQuestion}>
-                                {editingQuestion ? 'Update Question' : 'Add Question to Round'}
-                            </Button>
+                        <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                            <div>
+                                {manualQuestionType === QuestionType.CODING && (
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => {
+                                            const draftQ: Question = {
+                                                id: editingQuestion?.question.id || `preview_${Date.now()}`,
+                                                text: manualQuestionText || 'Coding Problem Preview',
+                                                type: QuestionType.CODING,
+                                                category: QuestionCategory.CODING,
+                                                difficulty: manualDifficulty,
+                                                points: manualPoints,
+                                                language: manualLanguage,
+                                                starterCode: manualStarterCode,
+                                                constraints: manualConstraints,
+                                                testCases: manualTestCases
+                                            };
+                                            setIdePreviewLang(manualLanguage || 'javascript');
+                                            setIdePreviewCode(manualStarterCode || CODING_LANGUAGE_REGISTRY.find(r => r.id === (manualLanguage || 'javascript'))?.starterCode || '');
+                                            setIdePreviewInput(manualTestCases[0]?.input || '');
+                                            setIdePreviewQuestion(draftQ);
+                                        }}
+                                    >
+                                        <Code className="w-3.5 h-3.5 mr-1.5" /> Preview IDE
+                                    </Button>
+                                )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <Button variant="secondary" size="sm" onClick={() => setManualModalRoundId(null)}>
+                                    Cancel
+                                </Button>
+                                <Button variant="primary" size="sm" onClick={handleSaveManualQuestion}>
+                                    {editingQuestion ? 'Update Question' : 'Add Question to Round'}
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Lazy-Loaded IDE Preview Modal (works without live compiler) */}
+            {idePreviewQuestion && (
+                <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-6xl h-[85vh] flex flex-col overflow-hidden">
+                        <div className="px-4 py-2.5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+                            <div className="flex items-center gap-2 text-xs font-semibold">
+                                <Code className="w-4 h-4 text-blue-400" />
+                                <span>Coding IDE Preview — {idePreviewQuestion.title || 'Draft Question'}</span>
+                                <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">
+                                    {codingCapabilities.sandboxEnabled ? 'Sandbox Ready' : 'Offline Preview Mode'}
+                                </span>
+                            </div>
+                            <button
+                                onClick={() => setIdePreviewQuestion(null)}
+                                className="text-slate-400 hover:text-white p-1"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-auto p-3 bg-slate-100">
+                            <React.Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">Loading Coding IDE Preview...</div>}>
+                                <CodingWorkspace
+                                    question={idePreviewQuestion}
+                                    code={idePreviewCode}
+                                    language={idePreviewLang}
+                                    availableRuntimes={codingCapabilities.runtimes}
+                                    sandboxEnabled={codingCapabilities.sandboxEnabled}
+                                    customInput={idePreviewInput}
+                                    onCustomInputChange={setIdePreviewInput}
+                                    onCodeChange={setIdePreviewCode}
+                                    onLanguageChange={(lang) => {
+                                        setIdePreviewLang(lang);
+                                        const spec = codingCapabilities.runtimes.find(r => r.id === lang);
+                                        if (spec && !idePreviewCode.trim()) setIdePreviewCode(spec.starterCode);
+                                    }}
+                                    onRunCode={() => {}}
+                                    onRunCustomInput={() => {}}
+                                    onSubmitCode={() => {}}
+                                    onCancelExecution={() => {}}
+                                    onClearConsole={() => {}}
+                                    isRunning={false}
+                                    isSubmitting={false}
+                                    executionState={{
+                                        stdout: '',
+                                        stderr: '',
+                                        compileOutput: '',
+                                        testCaseResults: [],
+                                        message: codingCapabilities.sandboxEnabled ? undefined : 'Preview Mode: Live code execution is disabled until the isolated compiler sandbox is active.'
+                                    }}
+                                    submissions={[]}
+                                    saveStatus="Preview Draft"
+                                />
+                            </React.Suspense>
                         </div>
                     </div>
                 </div>
