@@ -1,6 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { spawn } from 'child_process';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -1657,49 +1660,514 @@ app.post('/api/exam/session/release', requireAuth, (req, res) => {
 });
 
 /**
- * Continuous attempt auto-save checkpoint
+ * Continuous attempt auto-save checkpoint (persisted to Firestore + server-authoritative timer)
  */
-app.post('/api/exam/attempt/autosave', requireAuth, (req, res) => {
-    const { attemptId, version, answers, codingDrafts, flaggedQuestions, visitedQuestions, currentRoundIndex, currentQuestionIndex } = req.body || {};
+app.post('/api/exam/attempt/autosave', requireAuth, async (req, res) => {
+    try {
+        const { attemptId, version, answers, codingDrafts, flaggedQuestions, visitedQuestions, currentRoundIndex, currentQuestionIndex } = req.body || {};
 
-    if (!attemptId) {
-        return res.status(400).json({ success: false, error: 'Attempt ID required.' });
-    }
+        if (!attemptId) {
+            return res.status(400).json({ success: false, error: 'Attempt ID required.' });
+        }
 
-    const existing = activeAttemptCheckpoints.get(attemptId) || { version: 0 };
-    // Protect against out-of-order race conditions
-    if (version && version < existing.version) {
-        return res.json({
+        const attemptRef = adminDb.collection('exam_attempts').doc(attemptId);
+        const attemptSnap = await attemptRef.get().catch(() => null);
+        if (attemptSnap && attemptSnap.exists) {
+            const attemptData = attemptSnap.data();
+            if (attemptData.candidateId && attemptData.candidateId !== req.user.uid && !isSuperAdminRole(req.user.role)) {
+                return res.status(403).json({ success: false, error: 'Forbidden: Attempt belongs to another candidate.' });
+            }
+            if (attemptData.status === 'SUBMITTED') {
+                return res.status(409).json({ success: false, error: 'Attempt already submitted.' });
+            }
+            if (attemptData.deadlineAt && Date.now() > new Date(attemptData.deadlineAt).getTime() + 60000) {
+                return res.status(410).json({ success: false, error: 'Examination deadline has expired.' });
+            }
+        }
+
+        const existing = activeAttemptCheckpoints.get(attemptId) || { version: 0 };
+        if (version && version < existing.version) {
+            return res.json({
+                success: true,
+                acknowledged: false,
+                message: 'Stale mutation ignored; newer checkpoint already stored.',
+                serverVersion: existing.version
+            });
+        }
+
+        const serverSavedAt = new Date().toISOString();
+        const checkpoint = {
+            attemptId,
+            version: version || existing.version + 1,
+            answers: answers || existing.answers || {},
+            codingDrafts: codingDrafts || existing.codingDrafts || {},
+            flaggedQuestions: flaggedQuestions || existing.flaggedQuestions || [],
+            visitedQuestions: visitedQuestions || existing.visitedQuestions || [],
+            currentRoundIndex: currentRoundIndex ?? existing.currentRoundIndex ?? 0,
+            currentQuestionIndex: currentQuestionIndex ?? existing.currentQuestionIndex ?? 0,
+            serverSavedAt
+        };
+
+        activeAttemptCheckpoints.set(attemptId, checkpoint);
+        if (attemptSnap && attemptSnap.exists) {
+            await attemptRef.set({
+                answers: checkpoint.answers,
+                codingDrafts: checkpoint.codingDrafts,
+                flaggedQuestions: checkpoint.flaggedQuestions,
+                visitedQuestions: checkpoint.visitedQuestions,
+                currentRoundIndex: checkpoint.currentRoundIndex,
+                currentQuestionIndex: checkpoint.currentQuestionIndex,
+                lastSavedAt: serverSavedAt
+            }, { merge: true }).catch(() => {});
+        }
+
+        const deadlineMs = attemptSnap?.exists && attemptSnap.data()?.deadlineAt
+            ? new Date(attemptSnap.data().deadlineAt).getTime()
+            : null;
+        const timeRemainingSeconds = deadlineMs !== null ? Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000)) : undefined;
+
+        res.json({
             success: true,
-            acknowledged: false,
-            message: 'Stale mutation ignored; newer checkpoint already stored.',
-            serverVersion: existing.version
+            acknowledged: true,
+            version: checkpoint.version,
+            serverSavedAt,
+            timeRemainingSeconds
         });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
     }
-
-    const checkpoint = {
-        attemptId,
-        version: version || existing.version + 1,
-        answers: answers || existing.answers || {},
-        codingDrafts: codingDrafts || existing.codingDrafts || {},
-        flaggedQuestions: flaggedQuestions || existing.flaggedQuestions || [],
-        visitedQuestions: visitedQuestions || existing.visitedQuestions || [],
-        currentRoundIndex: currentRoundIndex ?? existing.currentRoundIndex ?? 0,
-        currentQuestionIndex: currentQuestionIndex ?? existing.currentQuestionIndex ?? 0,
-        serverSavedAt: new Date().toISOString()
-    };
-
-    activeAttemptCheckpoints.set(attemptId, checkpoint);
-
-    res.json({
-        success: true,
-        acknowledged: true,
-        version: checkpoint.version,
-        serverSavedAt: checkpoint.serverSavedAt
-    });
 });
 
-export { generateStructuredCurriculumQuestions, callGeminiApi };
+// =========================================================================
+// PHASE 3: ISOLATED CODE SANDBOX & SERVER-AUTHORITATIVE EXAM ENGINE
+// =========================================================================
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const WORKER_PATH = path.join(__dirname, 'codeRunnerWorker.js');
+
+/**
+ * Executes candidate code in an isolated child process with empty env (zero secrets),
+ * --max-old-space-size=64 memory cap, and hard wall-clock timeout.
+ */
+function runCodeInIsolatedWorker(code, testCases, timeoutMs = 1500) {
+    return new Promise((resolve) => {
+        const child = spawn(process.execPath, ['--max-old-space-size=64', WORKER_PATH], {
+            env: {}, // ZERO environment secrets passed to untrusted code
+            stdio: ['pipe', 'pipe', 'pipe']
+        });
+
+        let stdout = '';
+        let stderr = '';
+        let settled = false;
+
+        const hardTimer = setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                child.kill('SIGKILL');
+                resolve({
+                    success: false,
+                    error: 'Execution timed out (CPU/wall-clock limit exceeded).',
+                    passed: 0,
+                    total: testCases.length,
+                    results: testCases.map(tc => ({ passed: false, isHidden: Boolean(tc.isHidden), error: 'Timeout' }))
+                });
+            }
+        }, Math.max(2500, timeoutMs + 1000));
+
+        child.stdout.on('data', (chunk) => {
+            if (stdout.length < 256 * 1024) stdout += chunk.toString();
+        });
+        child.stderr.on('data', (chunk) => {
+            if (stderr.length < 64 * 1024) stderr += chunk.toString();
+        });
+
+        child.on('close', () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(hardTimer);
+            try {
+                resolve(JSON.parse(stdout || '{}'));
+            } catch {
+                resolve({
+                    success: false,
+                    error: stderr || 'Worker execution failed.',
+                    passed: 0,
+                    total: testCases.length,
+                    results: []
+                });
+            }
+        });
+
+        child.stdin.write(JSON.stringify({ code, testCases, timeoutMs }));
+        child.stdin.end();
+    });
+}
+
+function stripSensitiveExamKeys(examData) {
+    if (!examData) return examData;
+    const sanitizedRounds = (examData.rounds || []).map((r) => ({
+        ...r,
+        questions: (r.questions || []).map((q) => {
+            const { correctOptionIndex: _hiddenKey, ...safeQ } = q;
+            if (Array.isArray(safeQ.testCases)) {
+                safeQ.testCases = safeQ.testCases.filter((tc) => !tc.isHidden);
+            }
+            return safeQ;
+        })
+    }));
+    return { ...examData, rounds: sanitizedRounds };
+}
+
+/**
+ * Start or resume exam attempt with server-authoritative deadline & stripped answer keys
+ */
+app.post('/api/exam/attempt/start', requireAuth, async (req, res) => {
+    try {
+        const { examId, invitationToken } = req.body || {};
+        if (!examId) {
+            return res.status(400).json({ success: false, error: 'examId is required.' });
+        }
+
+        const examSnap = await adminDb.collection('exams').doc(examId).get();
+        if (!examSnap.exists) {
+            return res.status(404).json({ success: false, error: 'Assessment not found.' });
+        }
+        const examData = { id: examSnap.id, ...examSnap.data() };
+        const durationMinutes = Number(examData.durationMinutes) || 60;
+
+        // Check existing active attempt for this candidate + exam
+        const existingSnap = await adminDb.collection('exam_attempts')
+            .where('candidateId', '==', req.user.uid)
+            .where('examId', '==', examId)
+            .get();
+
+        const activeDoc = existingSnap.docs.find(d => d.data().status !== 'SUBMITTED');
+        if (activeDoc) {
+            const data = activeDoc.data();
+            const remaining = Math.max(0, Math.floor((new Date(data.deadlineAt).getTime() - Date.now()) / 1000));
+            return res.json({
+                success: true,
+                resumed: true,
+                attempt: { ...data, attemptId: activeDoc.id, timeRemainingSeconds: remaining },
+                exam: stripSensitiveExamKeys(examData)
+            });
+        }
+
+        const nowMs = Date.now();
+        const startedAt = new Date(nowMs).toISOString();
+        const deadlineAt = new Date(nowMs + durationMinutes * 60 * 1000).toISOString();
+        const attemptId = `att_${req.user.uid}_${examId}_${nowMs}`;
+
+        const newAttempt = {
+            attemptId,
+            examId,
+            token: invitationToken || null,
+            candidateId: req.user.uid,
+            candidateEmail: req.user.email,
+            organizationId: examData.organizationId || 'org_heal_bharat',
+            status: 'IN_PROGRESS',
+            startedAt,
+            deadlineAt,
+            timeRemainingSeconds: durationMinutes * 60,
+            answers: {},
+            codingDrafts: {},
+            flaggedQuestions: [],
+            visitedQuestions: [],
+            currentRoundIndex: 0,
+            currentQuestionIndex: 0
+        };
+
+        await adminDb.collection('exam_attempts').doc(attemptId).set(newAttempt);
+
+        res.json({
+            success: true,
+            resumed: false,
+            attempt: newAttempt,
+            exam: stripSensitiveExamKeys(examData)
+        });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+/**
+ * Isolated coding test runner for visible test cases only
+ */
+app.post('/api/exam/code/run', requireAuth, async (req, res) => {
+    try {
+        const { examId, questionId, code, visibleTestCases } = req.body || {};
+        if (!code || typeof code !== 'string') {
+            return res.status(400).json({ success: false, error: 'Source code is required.' });
+        }
+
+        let casesToRun = Array.isArray(visibleTestCases) ? visibleTestCases.filter(tc => !tc.isHidden) : [];
+        if (examId && questionId) {
+            const examSnap = await adminDb.collection('exams').doc(examId).get().catch(() => null);
+            if (examSnap && examSnap.exists) {
+                const allQuestions = (examSnap.data().rounds || []).flatMap(r => r.questions || []);
+                const q = allQuestions.find(item => item.id === questionId);
+                if (q && Array.isArray(q.testCases)) {
+                    casesToRun = q.testCases.filter(tc => !tc.isHidden);
+                }
+            }
+        }
+
+        const execResult = await runCodeInIsolatedWorker(code, casesToRun, 1500);
+        res.json({
+            success: true,
+            passed: execResult.passed || 0,
+            total: execResult.total || casesToRun.length,
+            runtimeMs: execResult.runtimeMs || 0,
+            error: execResult.error,
+            results: execResult.results || []
+        });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+/**
+ * Server-timestamped proctoring incident logger (never trusts client timestamp or auto-disqualifies)
+ */
+app.post('/api/exam/incident', requireAuth, async (req, res) => {
+    try {
+        const { attemptId, type, severity = 'MEDIUM', category = 'AI_INFERRED_SUSPICION', message, metadata } = req.body || {};
+        if (!attemptId || !type) {
+            return res.status(400).json({ success: false, error: 'attemptId and incident type are required.' });
+        }
+
+        const attemptSnap = await adminDb.collection('exam_attempts').doc(attemptId).get();
+        if (!attemptSnap.exists) {
+            return res.status(404).json({ success: false, error: 'Exam attempt not found.' });
+        }
+        const attempt = attemptSnap.data();
+        if (attempt.candidateId !== req.user.uid && !isSuperAdminRole(req.user.role)) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Attempt ownership mismatch.' });
+        }
+
+        const serverTimestamp = new Date().toISOString();
+        const incidentId = `inc_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const incidentRecord = {
+            incidentId,
+            attemptId,
+            candidateId: req.user.uid,
+            organizationId: attempt.organizationId || 'org_heal_bharat',
+            type,
+            severity,
+            category,
+            message: String(message || 'Proctoring signal recorded'),
+            metadata: metadata || null,
+            timestamp: serverTimestamp
+        };
+
+        await adminDb.collection('exam_incidents').doc(incidentId).set(incidentRecord);
+        res.json({ success: true, incident: incidentRecord });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+/**
+ * Server-authoritative final exam submission & grading (MCQ + Isolated Coding Worker)
+ */
+app.post('/api/exam/submit', requireAuth, async (req, res) => {
+    try {
+        const { attemptId, answers: bodyAnswers, codingDrafts: bodyDrafts } = req.body || {};
+        if (!attemptId) {
+            return res.status(400).json({ success: false, error: 'attemptId is required.' });
+        }
+
+        const attemptRef = adminDb.collection('exam_attempts').doc(attemptId);
+        const attemptSnap = await attemptRef.get();
+        if (!attemptSnap.exists) {
+            return res.status(404).json({ success: false, error: 'Attempt not found.' });
+        }
+
+        const attempt = attemptSnap.data();
+        if (attempt.candidateId !== req.user.uid && !isSuperAdminRole(req.user.role)) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Cannot submit another candidate attempt.' });
+        }
+        if (attempt.status === 'SUBMITTED') {
+            return res.status(409).json({ success: false, error: 'Attempt has already been submitted.' });
+        }
+
+        const examSnap = await adminDb.collection('exams').doc(attempt.examId).get();
+        if (!examSnap.exists) {
+            return res.status(404).json({ success: false, error: 'Authoritative exam definition not found.' });
+        }
+        const exam = { id: examSnap.id, ...examSnap.data() };
+
+        const finalAnswers = bodyAnswers || attempt.answers || {};
+        const finalDrafts = bodyDrafts || attempt.codingDrafts || {};
+
+        let totalPossible = 0;
+        let pointsEarned = 0;
+        let mcqEarned = 0;
+        let codingEarned = 0;
+        const roundScores = [];
+
+        for (const round of (exam.rounds || []).filter(r => r.isEnabled !== false)) {
+            let roundScore = 0;
+            let roundMax = 0;
+            let roundCorrect = 0;
+
+            for (const q of (round.questions || [])) {
+                const qPoints = Number(q.points) || 5;
+                roundMax += qPoints;
+                totalPossible += qPoints;
+
+                if (q.type === 'CODING') {
+                    const draft = finalDrafts[q.id];
+                    const code = draft?.code || (typeof finalAnswers[q.id] === 'string' ? finalAnswers[q.id] : '');
+                    const testCases = Array.isArray(q.testCases) ? q.testCases : [];
+
+                    if (code && code.trim().length > 0 && testCases.length > 0) {
+                        const execRes = await runCodeInIsolatedWorker(code, testCases, 1500);
+                        const ratio = execRes.total > 0 ? (execRes.passed / execRes.total) : 0;
+                        const earned = Math.round(qPoints * ratio);
+                        roundScore += earned;
+                        pointsEarned += earned;
+                        codingEarned += earned;
+                        if (ratio >= 0.99) roundCorrect++;
+                    }
+                } else {
+                    const ans = finalAnswers[q.id];
+                    if (ans !== undefined && ans !== null && Number(ans) === Number(q.correctOptionIndex)) {
+                        roundScore += qPoints;
+                        pointsEarned += qPoints;
+                        mcqEarned += qPoints;
+                        roundCorrect++;
+                    } else if (ans !== undefined && ans !== null && q.negativeMarks) {
+                        const penalty = Number(q.negativeMarks) || 0;
+                        roundScore = Math.max(0, roundScore - penalty);
+                        pointsEarned = Math.max(0, pointsEarned - penalty);
+                        mcqEarned = Math.max(0, mcqEarned - penalty);
+                    }
+                }
+            }
+
+            roundScores.push({
+                roundId: round.id,
+                title: round.title,
+                type: round.type,
+                score: roundScore,
+                maxScore: roundMax,
+                passed: roundMax > 0 ? (roundScore / roundMax) * 100 >= (round.passingScore || 50) : true,
+                questionsCount: (round.questions || []).length,
+                correctCount: roundCorrect
+            });
+        }
+
+        const percentage = totalPossible > 0 ? Math.round((pointsEarned / totalPossible) * 100) : 0;
+
+        // Compute cheatScore & incident summary from server-stored incidents only
+        const incSnap = await adminDb.collection('exam_incidents').where('attemptId', '==', attemptId).get();
+        const incidents = incSnap.docs.map(d => d.data());
+        const phoneAlerts = incidents.filter(i => i.type === 'PHONE_DETECTED').length;
+        const tabSwitches = incidents.filter(i => i.type === 'TAB_SWITCH').length;
+        const faceAlerts = incidents.filter(i => i.type === 'FACE_MISSING' || i.type === 'MULTIPLE_FACES').length;
+        const serverCheatScore = Math.min(100, phoneAlerts * 25 + tabSwitches * 10 + faceAlerts * 10);
+        const requiresHumanReview = serverCheatScore >= 30 || phoneAlerts > 0;
+
+        const submittedAt = new Date().toISOString();
+        const resultId = `res_${attemptId}`;
+        const resultRecord = {
+            id: resultId,
+            attemptId,
+            examId: exam.id,
+            examTitle: exam.title,
+            organizationId: attempt.organizationId,
+            candidateUid: req.user.uid,
+            candidateId: req.user.uid,
+            candidateEmail: req.user.email,
+            score: percentage,
+            percentage,
+            pointsEarned,
+            totalPossible,
+            cheatScore: serverCheatScore,
+            status: requiresHumanReview ? 'Under Review' : (percentage >= (exam.passingScore || 60) ? 'Shortlisted' : 'Completed'),
+            isPublished: false, // Confidential until authorized HR publication
+            roundScores,
+            breakdown: { mcq: mcqEarned, coding: codingEarned },
+            incidentSummary: {
+                totalIncidents: incidents.length,
+                phoneAlerts,
+                tabSwitches,
+                faceAlerts,
+                requiresHumanReview
+            },
+            completedAt: submittedAt
+        };
+
+        await adminDb.collection('results').doc(resultId).set(resultRecord);
+        await attemptRef.set({
+            status: 'SUBMITTED',
+            submittedAt,
+            answers: finalAnswers,
+            codingDrafts: finalDrafts
+        }, { merge: true });
+
+        res.json({
+            success: true,
+            resultId,
+            status: 'SUBMITTED',
+            isPublished: false,
+            message: 'Exam submitted and evaluated securely. Results await authorized HR publication.'
+        });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+/**
+ * Auditable Human Review Decision for Proctored Results
+ */
+app.post('/api/exam/review/decide', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+    try {
+        const { resultId, decision, notes } = req.body || {};
+        if (!resultId || !['SHORTLISTED', 'REJECTED', 'RETEST', 'CLEARED'].includes(decision)) {
+            return res.status(400).json({ success: false, error: 'Valid resultId and decision (SHORTLISTED|REJECTED|RETEST|CLEARED) required.' });
+        }
+
+        const resRef = adminDb.collection('results').doc(resultId);
+        const resSnap = await resRef.get();
+        if (!resSnap.exists) {
+            return res.status(404).json({ success: false, error: 'Result record not found.' });
+        }
+
+        const resultData = resSnap.data();
+        if (!requireTenantAccess(req, resultData.organizationId)) {
+            return res.status(403).json({ success: false, error: 'Cross-tenant review decision denied.' });
+        }
+
+        const reviewedAt = new Date().toISOString();
+        const mappedStatus = decision === 'SHORTLISTED' ? 'Shortlisted' : decision === 'REJECTED' ? 'Rejected' : decision === 'CLEARED' ? 'Selected' : 'Under Review';
+
+        await resRef.set({
+            screeningStatus: decision,
+            status: mappedStatus,
+            reviewedBy: req.user.email,
+            reviewedAt,
+            reviewerNotes: String(notes || '')
+        }, { merge: true });
+
+        await adminDb.collection('audit_logs').add({
+            actor: req.user.email,
+            action: `Human Proctoring Review Decision: ${decision}`,
+            details: `Result ${resultId} marked ${decision}. Notes: ${notes || 'None'}`,
+            organizationId: resultData.organizationId,
+            severity: 'Info',
+            timestamp: reviewedAt
+        });
+
+        res.json({ success: true, resultId, decision, reviewedBy: req.user.email, reviewedAt });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+export { generateStructuredCurriculumQuestions, callGeminiApi, runCodeInIsolatedWorker };
 
 // Only listen if run directly
 if (process.argv[1] && process.argv[1].endsWith('server/index.js')) {

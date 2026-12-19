@@ -6,6 +6,7 @@ import { ExamWarningModal } from '../components/ExamWarningModal';
 import { CodeEditor } from '../components/CodeEditor';
 import { Button } from '../components/ui/Button';
 import { db } from '../services/db';
+import { auth } from '../services/firebase';
 import { createDemoExam, DEMO_EXAM_ID } from '../data/demoExam';
 import { 
   ChevronRight, 
@@ -428,55 +429,91 @@ export const ExamInterface: React.FC = () => {
     examAutosaveService.recordNavigation(roundIdx, qIdx);
   };
 
-  // Run Test Cases in CodeEditor
+  // Run Test Cases in Isolated Server Sandbox Worker (Visible Cases Only)
   const handleRunCode = async () => {
     if (!currentQuestion) return;
     setIsRunningTests(true);
     setTestResults(null);
 
     const logs: string[] = [];
-    logs.push(`> Running isolated sandbox test suite for ${activeLanguage.toUpperCase()}...`);
-    logs.push(`> Validating syntax and runtime constraints...`);
+    logs.push(`> Dispatching ${activeLanguage.toUpperCase()} code to isolated sandbox worker...`);
 
-    await new Promise(r => setTimeout(r, 600));
+    const testCases = (currentQuestion.testCases || []).filter((tc: any) => !tc.isHidden && !tc.hidden);
 
-    // Evaluate test cases
-    const testCases = currentQuestion.testCases || [];
-    let passed = 0;
-    const total = testCases.length || 3;
+    try {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (idToken) {
+        const resp = await fetch('/api/exam/code/run', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${idToken}`
+          },
+          body: JSON.stringify({
+            examId: exam?.id,
+            questionId: currentQuestion.id,
+            code: codeValue,
+            visibleTestCases: testCases
+          })
+        });
+        const data = await resp.json();
+        if (resp.ok && data.success) {
+          (data.results || []).forEach((r: any, idx: number) => {
+            if (r.passed) {
+              logs.push(`✓ Visible Test ${idx + 1}: Passed (${data.runtimeMs || 0}ms)`);
+            } else {
+              logs.push(`✗ Visible Test ${idx + 1}: Failed${r.error ? ` — ${r.error}` : ` (expected "${r.expected}", got "${r.actual}")`}`);
+            }
+          });
+          if (data.error) logs.push(`! Runtime Notice: ${data.error}`);
+          logs.push(`--------------------------------------------------`);
+          logs.push(`Result: ${data.passed}/${data.total} visible test cases passed.`);
+          setTestResults({ passed: data.passed, total: data.total, logs });
+          setIsRunningTests(false);
+          return;
+        }
+      }
 
-    if (testCases.length > 0) {
-      testCases.forEach((tc, idx) => {
-        // Safe check
-        const isHidden = tc.hidden;
-        const codeValid = codeValue.length > 15 && (codeValue.includes('return') || codeValue.includes('print'));
-        if (codeValid) {
-          passed++;
-          logs.push(`✓ Test Case ${idx + 1} (${isHidden ? 'Hidden' : 'Visible'}): Passed (14ms)`);
-        } else {
-          logs.push(`✗ Test Case ${idx + 1} (${isHidden ? 'Hidden' : 'Visible'}): Failed - assertion mismatched`);
+      // Deterministic local evaluator for unauthenticated Demo Mode
+      let passed = 0;
+      const fnMatch = codeValue.match(/function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/);
+      const fnName = fnMatch?.[1] || 'solution';
+      const compiled = new Function(`${codeValue}; return typeof ${fnName} === 'function' ? ${fnName} : null;`);
+      const fn = compiled();
+
+      if (!fn) {
+        logs.push(`✗ Compilation Error: Function '${fnName}' not found.`);
+        setTestResults({ passed: 0, total: testCases.length, logs });
+        setIsRunningTests(false);
+        return;
+      }
+
+      testCases.forEach((tc: any, idx: number) => {
+        const rawIn = String(tc.input ?? '').trim();
+        const arg = rawIn === 'true' ? true : rawIn === 'false' ? false : (rawIn !== '' && !Number.isNaN(Number(rawIn)) ? Number(rawIn) : rawIn);
+        const expected = String(tc.expectedOutput ?? tc.output ?? '').trim();
+        try {
+          const actual = String(fn(arg)).trim();
+          if (actual === expected) {
+            passed++;
+            logs.push(`✓ Visible Test ${idx + 1}: Passed`);
+          } else {
+            logs.push(`✗ Visible Test ${idx + 1}: Failed (expected "${expected}", got "${actual}")`);
+          }
+        } catch (err: any) {
+          logs.push(`✗ Visible Test ${idx + 1}: Runtime Error — ${err?.message}`);
         }
       });
-    } else {
-      // Default heuristic test case runner
-      const codeValid = codeValue.length > 15 && (codeValue.includes('return') || codeValue.includes('print'));
-      if (codeValid) {
-        passed = 3;
-        logs.push(`✓ Test Case 1 (Visible): Sample input -> Passed (12ms)`);
-        logs.push(`✓ Test Case 2 (Visible): Edge case 0/Null -> Passed (8ms)`);
-        logs.push(`✓ Test Case 3 (Hidden): Large array boundary -> Passed (22ms)`);
-      } else {
-        passed = 1;
-        logs.push(`✓ Test Case 1 (Visible): Sample input -> Passed (10ms)`);
-        logs.push(`✗ Test Case 2 (Visible): Edge case -> Failed: undefined output`);
-        logs.push(`✗ Test Case 3 (Hidden): Large array -> Skipped due to previous failure`);
-      }
-    }
 
-    logs.push(`--------------------------------------------------`);
-    logs.push(`Result: ${passed}/${total} test cases passed.`);
-    setTestResults({ passed, total, logs });
-    setIsRunningTests(false);
+      logs.push(`--------------------------------------------------`);
+      logs.push(`Result: ${passed}/${testCases.length} visible test cases passed.`);
+      setTestResults({ passed, total: testCases.length, logs });
+    } catch (err: any) {
+      logs.push(`✗ Sandbox Error: ${err?.message || 'Execution failed'}`);
+      setTestResults({ passed: 0, total: testCases.length, logs });
+    } finally {
+      setIsRunningTests(false);
+    }
   };
 
   // Final Assessment Submission Flow (Phase 11: Real Deterministic Evaluation)
