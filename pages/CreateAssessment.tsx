@@ -63,7 +63,8 @@ import {
     HelpCircle,
     Layers,
     Binary,
-    AlertTriangle
+    AlertTriangle,
+    Eye
 } from 'lucide-react';
 
 const ROUND_PRESETS: { label: string; description: string; rounds: RoundConfig[] }[] = [
@@ -268,6 +269,9 @@ export const CreateAssessment: React.FC = () => {
     // Save & Publish State
     const [isSaving, setIsSaving] = useState(false);
     const [draftStatus, setDraftStatus] = useState<string>('');
+    const [saveError, setSaveError] = useState<string>('');
+    const [previewQuestion, setPreviewQuestion] = useState<Question | null>(null);
+    const draftHydratedRef = React.useRef<boolean>(false);
 
     // Modal States
     const [configRound, setConfigRound] = useState<RoundConfig | null>(null);
@@ -338,14 +342,18 @@ export const CreateAssessment: React.FC = () => {
         loadBank();
     }, [tenantOrgId]);
 
-    // Check for saved draft
+    // Check for saved draft (loads even if title is empty, without overwriting active edits)
     useEffect(() => {
+        if (draftHydratedRef.current) return;
         const draft = loadAssessmentDraft(tenantOrgId);
-        if (draft && draft.title) {
-            setTitle(draft.title || '');
-            setDescription(draft.description || '');
-            setTargetRole(draft.targetRole || 'Full Stack Software Engineer');
+        const hasDraftQuestions = Boolean(draft?.rounds?.some(r => (r.questions?.length || 0) > 0));
+        if (draft && (draft.title || hasDraftQuestions)) {
+            if (draft.title) setTitle(draft.title);
+            if (draft.description) setDescription(draft.description);
+            if (draft.targetRole) setTargetRole(draft.targetRole);
             if (draft.passingScore) setPassingCutoff(draft.passingScore);
+            if (draft.securityLevel) setSecurityLevel(draft.securityLevel);
+            if (draft.codingMode) setCodingMode(draft.codingMode);
             if (draft.rounds && draft.rounds.length > 0) {
                 setRounds(draft.rounds);
                 setExpandedRoundId(draft.rounds[0].id);
@@ -353,25 +361,48 @@ export const CreateAssessment: React.FC = () => {
             setDraftStatus('Loaded saved draft');
             setTimeout(() => setDraftStatus(''), 4000);
         }
+        draftHydratedRef.current = true;
     }, [tenantOrgId]);
 
-    // Live Pipeline Validation
-    const validation = useMemo(() => {
-        return validatePipeline(title, rounds);
-    }, [title, rounds]);
-
-    // Handle autosave / manual draft save
-    const handleSaveDraft = () => {
+    // Auto-persist draft whenever rounds or assessment metadata change after hydration
+    useEffect(() => {
+        if (!draftHydratedRef.current) return;
+        const hasAnyQuestions = rounds.some(r => (r.questions?.length || 0) > 0);
+        if (!title.trim() && !hasAnyQuestions) return;
         saveAssessmentDraft({
             title,
             description,
             targetRole,
             passingScore: passingCutoff,
             securityLevel,
+            codingMode,
             rounds
         }, tenantOrgId);
-        setDraftStatus('Draft saved successfully');
-        setTimeout(() => setDraftStatus(''), 3000);
+    }, [title, description, targetRole, passingCutoff, securityLevel, codingMode, rounds, tenantOrgId]);
+
+    // Live Pipeline Validation
+    const validation = useMemo(() => {
+        return validatePipeline(title, rounds);
+    }, [title, rounds]);
+
+    // Handle manual draft save
+    const handleSaveDraft = () => {
+        try {
+            setSaveError('');
+            saveAssessmentDraft({
+                title,
+                description,
+                targetRole,
+                passingScore: passingCutoff,
+                securityLevel,
+                codingMode,
+                rounds
+            }, tenantOrgId);
+            setDraftStatus('Draft saved successfully');
+            setTimeout(() => setDraftStatus(''), 3000);
+        } catch (err: any) {
+            setSaveError(err?.message || 'Failed to save assessment draft locally.');
+        }
     };
 
     // Round helpers
@@ -433,11 +464,15 @@ export const CreateAssessment: React.FC = () => {
     };
 
     const handleApplyPreset = (presetRounds: RoundConfig[]) => {
-        setRounds(presetRounds.map(r => ({ ...r, id: `r_${Date.now()}_${Math.random().toString(36).substr(2, 6)}` })));
-        setExpandedRoundId(presetRounds[0]?.id || null);
+        const mapped = presetRounds.map(r => ({
+            ...r,
+            id: `r_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+        }));
+        setRounds(mapped);
+        setExpandedRoundId(mapped[0]?.id || null);
     };
 
-    // Question deletion & reordering
+    // Question deletion, duplication & reordering
     const handleDeleteQuestion = (roundId: string, questionId: string) => {
         setRounds(prev => prev.map(r => {
             if (r.id !== roundId) return r;
@@ -448,6 +483,36 @@ export const CreateAssessment: React.FC = () => {
                 totalMarks: updatedQs.reduce((sum, q) => sum + (q.points || 0), 0)
             };
         }));
+    };
+
+    const handleDuplicateQuestion = (roundId: string, question: Question) => {
+        const cloned: Question = {
+            ...question,
+            id: `q_dup_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            text: `${question.text} (Copy)`
+        };
+        setRounds(prev => prev.map(r => {
+            if (r.id !== roundId) return r;
+            const updatedQs = [...(r.questions || []), cloned];
+            return {
+                ...r,
+                questions: updatedQs,
+                totalMarks: updatedQs.reduce((sum, q) => sum + (q.points || 0), 0)
+            };
+        }));
+        setExpandedRoundId(roundId);
+    };
+
+    const handlePreviewQuestionCard = (q: Question) => {
+        if (q.type === QuestionType.CODING) {
+            const lang = q.language || 'javascript';
+            setIdePreviewLang(lang);
+            setIdePreviewCode(q.starterCode || CODING_LANGUAGE_REGISTRY.find(r => r.id === lang)?.starterCode || '');
+            setIdePreviewInput(q.testCases?.[0]?.input || '');
+            setIdePreviewQuestion(q);
+        } else {
+            setPreviewQuestion(q);
+        }
     };
 
     const handleMoveQuestion = (roundId: string, questionIndex: number, direction: 'up' | 'down') => {
@@ -508,7 +573,10 @@ export const CreateAssessment: React.FC = () => {
             return;
         }
 
-        const qId = editingQuestion ? editingQuestion.question.id : `q_manual_${Date.now()}`;
+        const targetRoundId = manualModalRoundId;
+        const qId = editingQuestion
+            ? editingQuestion.question.id
+            : `q_manual_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const newQuestion: Question = {
             id: qId,
             text: manualQuestionText,
@@ -529,7 +597,7 @@ export const CreateAssessment: React.FC = () => {
         };
 
         setRounds(prev => prev.map(r => {
-            if (r.id !== manualModalRoundId) return r;
+            if (r.id !== targetRoundId) return r;
             const existingQs = r.questions || [];
             let updatedQs: Question[];
             if (editingQuestion) {
@@ -544,6 +612,7 @@ export const CreateAssessment: React.FC = () => {
             };
         }));
 
+        setExpandedRoundId(targetRoundId);
         setManualModalRoundId(null);
         setEditingQuestion(null);
     };
@@ -599,16 +668,24 @@ export const CreateAssessment: React.FC = () => {
     const handleCommitAIQuestions = async () => {
         if (!aiModalRoundId || aiGeneratedQuestions.length === 0) return;
 
+        const targetRoundId = aiModalRoundId;
+        const normalizedQuestions = aiGeneratedQuestions.map((q, idx) => ({
+            ...q,
+            id: q.id || `q_ai_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`
+        }));
+
         setRounds(prev => prev.map(r => {
-            if (r.id !== aiModalRoundId) return r;
+            if (r.id !== targetRoundId) return r;
             const existing = r.questions || [];
-            const merged = [...existing, ...aiGeneratedQuestions];
+            const merged = [...existing, ...normalizedQuestions];
             return {
                 ...r,
                 questions: merged,
                 totalMarks: merged.reduce((sum, q) => sum + (q.points || 0), 0)
             };
         }));
+
+        setExpandedRoundId(targetRoundId);
 
         // If requested, also sync into Question Bank
         if (aiSaveToQuestionBank) {
@@ -662,8 +739,9 @@ export const CreateAssessment: React.FC = () => {
 
         const questionsToAdd = allBankQuestions.filter(q => selectedBankIds.includes(q.id));
 
+        const targetRoundId = bankModalRoundId;
         setRounds(prev => prev.map(r => {
-            if (r.id !== bankModalRoundId) return r;
+            if (r.id !== targetRoundId) return r;
             const existing = r.questions || [];
             // Filter duplicates
             const nonDuplicates = questionsToAdd.filter(qa => !existing.some(e => e.id === qa.id || e.text === qa.text));
@@ -675,6 +753,7 @@ export const CreateAssessment: React.FC = () => {
             };
         }));
 
+        setExpandedRoundId(targetRoundId);
         setBankModalRoundId(null);
         setSelectedBankIds([]);
     };
@@ -1351,6 +1430,23 @@ export const CreateAssessment: React.FC = () => {
                                                                                 <ChevronDown className="w-3.5 h-3.5" />
                                                                             </button>
                                                                             <button
+                                                                                type="button"
+                                                                                onClick={() => handlePreviewQuestionCard(q)}
+                                                                                className="p-1 text-slate-400 hover:text-indigo-600"
+                                                                                title="Preview Question"
+                                                                            >
+                                                                                <Eye className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleDuplicateQuestion(round.id, q)}
+                                                                                className="p-1 text-slate-400 hover:text-emerald-600"
+                                                                                title="Duplicate Question"
+                                                                            >
+                                                                                <Copy className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
                                                                                 onClick={() => openManualQuestionModal(round.id, q)}
                                                                                 className="p-1 text-slate-400 hover:text-blue-600"
                                                                                 title="Edit Question"
@@ -1358,6 +1454,7 @@ export const CreateAssessment: React.FC = () => {
                                                                                 <SettingsIcon className="w-3.5 h-3.5" />
                                                                             </button>
                                                                             <button
+                                                                                type="button"
                                                                                 onClick={() => handleDeleteQuestion(round.id, q.id)}
                                                                                 className="p-1 text-slate-400 hover:text-red-600"
                                                                                 title="Delete Question"
@@ -2420,6 +2517,45 @@ export const CreateAssessment: React.FC = () => {
                                     {editingQuestion ? 'Update Question' : 'Add Question to Round'}
                                 </Button>
                             </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* General Question Preview Modal (MCQ / Subjective / Scenario) */}
+            {previewQuestion && (
+                <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden">
+                        <div className="px-5 py-3 bg-slate-900 text-white flex items-center justify-between">
+                            <div className="flex items-center gap-2 text-xs font-semibold">
+                                <Eye className="w-4 h-4 text-blue-400" />
+                                <span>Question Preview ({previewQuestion.type})</span>
+                            </div>
+                            <button type="button" onClick={() => setPreviewQuestion(null)} className="text-slate-400 hover:text-white p-1">
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-4 text-xs">
+                            <div className="flex items-center gap-2">
+                                <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold">{previewQuestion.type}</span>
+                                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">{previewQuestion.difficulty || 'Medium'}</span>
+                                <span className="font-bold text-slate-800">{previewQuestion.points} Points</span>
+                            </div>
+                            <p className="text-sm text-slate-900 font-medium leading-relaxed">{previewQuestion.text}</p>
+                            {previewQuestion.options && previewQuestion.options.length > 0 && (
+                                <div className="space-y-1.5">
+                                    {previewQuestion.options.map((opt, idx) => (
+                                        <div key={idx} className={`px-3 py-2 rounded border ${idx === previewQuestion.correctOptionIndex ? 'bg-emerald-50 border-emerald-200 text-emerald-900 font-semibold' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                                            {String.fromCharCode(65 + idx)}. {opt}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {previewQuestion.rubric && (
+                                <div className="p-3 rounded bg-amber-50 border border-amber-200 text-amber-900">
+                                    <strong>Evaluation Rubric:</strong> {previewQuestion.rubric}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
