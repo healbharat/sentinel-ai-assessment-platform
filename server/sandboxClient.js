@@ -39,6 +39,7 @@ function releaseSlot() {
 }
 
 export function isSandboxEnabled() {
+    if (process.env.CODE_SANDBOX_EMERGENCY_DISABLE === 'true') return false;
     return Boolean(process.env.CODE_SANDBOX_URL && process.env.CODE_SANDBOX_SECRET);
 }
 

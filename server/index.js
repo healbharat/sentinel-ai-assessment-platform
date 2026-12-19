@@ -7,7 +7,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { rateLimit } from 'express-rate-limit';
 import nodemailer from 'nodemailer';
 import { executeInIsolatedSandbox, isSandboxEnabled, fetchSandboxRuntimes } from './sandboxClient.js';
-import { enqueueExecutionJob, getExecutionJob, cancelExecutionJob, getQueueStats } from './executionQueue.js';
+import { enqueueExecutionJob, getExecutionJob, cancelExecutionJob, getQueueStats, setJobPersistHook } from './executionQueue.js';
 
 const app = express();
 // Render's managed ingress is the trusted reverse proxy; never trust arbitrary forwarded chains.
@@ -33,6 +33,10 @@ if (getApps().length === 0) {
 }
 const adminAuth = getAuth();
 const adminDb = getFirestore();
+
+setJobPersistHook(async (jobRecord) => {
+    await adminDb.collection('execution_jobs').doc(jobRecord.id).set(jobRecord, { merge: true });
+});
 
 // Strict CORS Origin Allowlist
 const ALLOWED_ORIGINS = new Set([
@@ -2318,29 +2322,49 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
                 totalPossible += qPoints;
 
                 if (q.type === 'CODING') {
-                    const draft = finalDrafts[q.id];
-                    const code = draft?.code || (typeof finalAnswers[q.id] === 'string' ? finalAnswers[q.id] : '');
-                    const testCases = Array.isArray(q.testCases) ? q.testCases : [];
+                    // Prefer already-verified Online Judge submission for this attempt/question (prevents grade drift)
+                    const existingSubSnap = await adminDb.collection('coding_submissions')
+                        .where('candidateUid', '==', req.user.uid)
+                        .where('questionId', '==', q.id)
+                        .limit(5)
+                        .get()
+                        .catch(() => null);
+                    const matchingSub = existingSubSnap?.docs
+                        .map(d => d.data())
+                        .filter(s => !s.attemptId || s.attemptId === attemptId)
+                        .sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''))[0];
 
-                    if (code && code.trim().length > 0 && testCases.length > 0) {
-                        if (!isSandboxEnabled()) {
-                            codingReviewRequired = true;
-                        } else {
-                            const execRes = await executeInIsolatedSandbox({
-                                code,
-                                language: draft?.language || 'javascript',
-                                testCases,
-                                timeoutMs: 2000
-                            });
-                            if (execRes.success && execRes.total > 0) {
-                                const ratio = execRes.passed / execRes.total;
-                                const earned = Math.round(qPoints * ratio);
-                                roundScore += earned;
-                                pointsEarned += earned;
-                                codingEarned += earned;
-                                if (ratio >= 0.99) roundCorrect++;
-                            } else {
+                    if (matchingSub && matchingSub.verdict !== 'PENDING_EVALUATION') {
+                        const earned = Math.min(qPoints, Number(matchingSub.earnedMarks || 0));
+                        roundScore += earned;
+                        pointsEarned += earned;
+                        codingEarned += earned;
+                        if (matchingSub.verdict === 'ACCEPTED') roundCorrect++;
+                    } else {
+                        const draft = finalDrafts[q.id];
+                        const code = draft?.code || (typeof finalAnswers[q.id] === 'string' ? finalAnswers[q.id] : '');
+                        const testCases = Array.isArray(q.testCases) ? q.testCases : [];
+
+                        if (code && code.trim().length > 0 && testCases.length > 0) {
+                            if (!isSandboxEnabled()) {
                                 codingReviewRequired = true;
+                            } else {
+                                const execRes = await executeInIsolatedSandbox({
+                                    code,
+                                    language: draft?.language || 'javascript',
+                                    testCases,
+                                    timeoutMs: 2000
+                                });
+                                if (execRes.success && execRes.total > 0) {
+                                    const ratio = execRes.passed / execRes.total;
+                                    const earned = Math.round(qPoints * ratio);
+                                    roundScore += earned;
+                                    pointsEarned += earned;
+                                    codingEarned += earned;
+                                    if (ratio >= 0.99) roundCorrect++;
+                                } else {
+                                    codingReviewRequired = true;
+                                }
                             }
                         }
                     }

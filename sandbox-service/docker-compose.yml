@@ -1,22 +1,27 @@
+# Phase C — Separated Execution Architecture:
+# 1. Render Backend (HTTPS + HMAC + Nonce) ->
+# 2. Authenticated Execution Gateway (bridge network, zero candidate code in gateway) ->
+# 3. Isolated Per-Job Compiler Containers (docker run --network=none --read-only --cap-drop=ALL)
+
 services:
-  sentinel-sandbox:
+  execution-gateway:
     build:
       context: .
-      dockerfile: Dockerfile.multi
-    image: sentinel-sandbox-multi:1.0.0
+      dockerfile: Dockerfile
+    image: sentinel-execution-gateway:1.1.0
     restart: unless-stopped
-    read_only: true
-    network_mode: "none"
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    pids_limit: 64
-    mem_limit: 512m
-    cpus: 1.0
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
+    ports:
+      - "8090:8090"
     environment:
       - PORT=8090
       - NODE_ENV=production
+      - SANDBOX_RUNTIME=docker
+      - SANDBOX_COMPILER_IMAGE=sentinel-compiler-runner:1.1.0
       - CODE_SANDBOX_SECRET=${CODE_SANDBOX_SECRET}
+    # Gateway talks to Docker daemon (via rootless docker socket or restricted socket proxy)
+    # to spawn --network=none disposable compiler containers; candidate containers NEVER mount this socket.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m

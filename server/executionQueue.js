@@ -16,6 +16,25 @@ const MAX_GLOBAL_QUEUED = 120;
 const MAX_ORG_QUEUED = 30;
 const DUPLICATE_WINDOW_MS = 3000;
 
+let persistHook = null;
+export function setJobPersistHook(fn) {
+    persistHook = typeof fn === 'function' ? fn : null;
+}
+
+function persistJob(job) {
+    if (!persistHook) return;
+    Promise.resolve(persistHook({
+        id: job.id,
+        candidateUid: job.candidateUid,
+        organizationId: job.organizationId,
+        status: job.status,
+        queueWaitMs: job.queueWaitMs,
+        createdAt: new Date(job.createdAtMs).toISOString(),
+        completedAt: job.completedAtMs ? new Date(job.completedAtMs).toISOString() : null,
+        error: job.error || null
+    })).catch(() => {});
+}
+
 const jobs = new Map();
 const idempotencyCache = new Map();
 const pendingQueue = [];
@@ -47,6 +66,7 @@ async function runJobWrapper({ job, executor }) {
         job.status = 'COMPILING';
         job.queueWaitMs = Date.now() - job.createdAtMs;
         job.updatedAtMs = Date.now();
+        persistJob(job);
 
         job.status = 'RUNNING';
         job.updatedAtMs = Date.now();
@@ -67,12 +87,14 @@ async function runJobWrapper({ job, executor }) {
             : 'COMPLETED';
         job.completedAtMs = Date.now();
         job.updatedAtMs = Date.now();
+        persistJob(job);
         job.resolve(result);
     } catch (err) {
         if (job.status !== 'CANCELLED') {
             job.status = 'FAILED';
             job.error = err?.message || 'Execution failed';
             job.updatedAtMs = Date.now();
+            persistJob(job);
             job.reject(err);
         }
     } finally {
@@ -129,6 +151,7 @@ export function enqueueExecutionJob({ candidateUid, organizationId = 'default', 
     };
 
     jobs.set(jobId, job);
+    persistJob(job);
     if (dedupKey) {
         idempotencyCache.set(dedupKey, { jobId, createdAtMs: Date.now() });
     }

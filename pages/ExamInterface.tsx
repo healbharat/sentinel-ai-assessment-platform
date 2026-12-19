@@ -4,8 +4,12 @@ import { apiUrl } from '../services/apiConfig';
 import { ExamHeader } from '../components/ExamHeader';
 import { ProctorCam, ProctorTelemetry } from '../components/ProctorCam';
 import { ExamWarningModal } from '../components/ExamWarningModal';
-import { CodingWorkspace, ConsoleExecutionState } from '../components/CodingWorkspace';
+import type { CodingWorkspaceProps, ConsoleExecutionState } from '../components/CodingWorkspace';
 import { fetchVerifiedRuntimes, CODING_LANGUAGE_REGISTRY, CodingLanguageSpec } from '../services/codingRuntimeRegistry';
+
+const CodingWorkspace = React.lazy<React.ComponentType<CodingWorkspaceProps>>(() =>
+  import('../components/CodingWorkspace').then(m => ({ default: m.CodingWorkspace }))
+);
 import { Button } from '../components/ui/Button';
 import { db } from '../services/db';
 import { auth } from '../services/firebase';
@@ -802,8 +806,9 @@ export const ExamInterface: React.FC = () => {
               {/* Work Area: CODING vs MCQ */}
               {currentQuestion.type === 'CODING' ? (
                 <div className="pt-2">
-                  <CodingWorkspace
-                    question={currentQuestion}
+                  <React.Suspense fallback={<div className="p-8 text-center text-xs text-slate-500 border border-slate-200 rounded-lg bg-slate-50">Loading Enterprise Coding Workspace...</div>}>
+                    <CodingWorkspace
+                      question={currentQuestion}
                     code={codeValue}
                     language={activeLanguage}
                     availableRuntimes={availableRuntimes}
@@ -830,8 +835,9 @@ export const ExamInterface: React.FC = () => {
                     isSubmitting={isSubmittingCode}
                     executionState={executionState}
                     submissions={codingSubmissions[currentQuestion.id] || []}
-                    saveStatus={saveStatus}
-                  />
+                      saveStatus={saveStatus}
+                    />
+                  </React.Suspense>
                 </div>
               ) : (
                 <div className="space-y-3 pt-2">

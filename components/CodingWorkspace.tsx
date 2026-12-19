@@ -37,7 +37,7 @@ export interface ConsoleExecutionState {
     message?: string;
 }
 
-interface CodingWorkspaceProps {
+export interface CodingWorkspaceProps {
     question: Question;
     code: string;
     language: string;
@@ -61,7 +61,7 @@ interface CodingWorkspaceProps {
     allowCopyPaste?: boolean;
 }
 
-type ConsoleTab = 'stdin' | 'stdout' | 'stderr' | 'compiler' | 'testcases' | 'details' | 'history';
+type ConsoleTab = 'stdin' | 'stdout' | 'stderr' | 'compiler' | 'testcases' | 'details' | 'history' | 'preview';
 
 export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
     question,
@@ -92,6 +92,24 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
     const [isFullscreenIde, setIsFullscreenIde] = useState(false);
     const [leftPanePct, setLeftPanePct] = useState(38);
     const [consoleHeightPx, setConsoleHeightPx] = useState(230);
+    const [projectFiles, setProjectFiles] = useState<Record<string, string>>({});
+    const [activeFileName, setActiveFileName] = useState<string>('main');
+    const [newFileName, setNewFileName] = useState<string>('');
+
+    const activeSpec = availableRuntimes.find(r => r.id === language);
+    const primaryFileLabel = `solution${activeSpec?.extension || '.txt'}`;
+    const currentEditorValue = activeFileName === 'main' ? code : (projectFiles[activeFileName] ?? '');
+    const handleActiveFileChange = (val: string) => {
+        if (activeFileName === 'main') onCodeChange(val);
+        else setProjectFiles(prev => ({ ...prev, [activeFileName]: val }));
+    };
+    const handleAddProjectFile = () => {
+        const clean = newFileName.trim().replace(/[^a-zA-Z0-9._-]/g, '');
+        if (!clean || clean === primaryFileLabel || projectFiles[clean] !== undefined) return;
+        setProjectFiles(prev => ({ ...prev, [clean]: '' }));
+        setActiveFileName(clean);
+        setNewFileName('');
+    };
 
     const visibleTestCases = (question.testCases || []).filter(tc => !tc.hidden && !tc.isHidden);
 
@@ -220,15 +238,49 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                     </aside>
                 )}
 
-                {/* Right Pane: Monaco Editor + Integrated Console */}
+                {/* Right Pane: File Explorer + Monaco Editor + Integrated Console */}
                 <div className="flex-1 flex flex-col min-w-0 min-h-0">
+                    {/* Multi-File Explorer Strip */}
+                    <div className="px-2 py-1 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 text-[11px] overflow-x-auto">
+                        <div className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={() => setActiveFileName('main')}
+                                className={`px-2 py-0.5 rounded font-mono ${activeFileName === 'main' ? 'bg-white border border-slate-300 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-200/60'}`}
+                            >
+                                {primaryFileLabel}
+                            </button>
+                            {Object.keys(projectFiles).map(fname => (
+                                <button
+                                    key={fname}
+                                    type="button"
+                                    onClick={() => setActiveFileName(fname)}
+                                    className={`px-2 py-0.5 rounded font-mono ${activeFileName === fname ? 'bg-white border border-slate-300 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-200/60'}`}
+                                >
+                                    {fname}
+                                </button>
+                            ))}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                            <input
+                                value={newFileName}
+                                onChange={(e) => setNewFileName(e.target.value)}
+                                placeholder="add file (e.g. index.html)"
+                                className="px-2 py-0.5 border border-slate-300 rounded bg-white text-[10px] w-32"
+                            />
+                            <button type="button" onClick={handleAddProjectFile} className="px-2 py-0.5 rounded bg-slate-700 text-white text-[10px] font-semibold">
+                                + File
+                            </button>
+                        </div>
+                    </div>
+
                     <div className="flex-1 min-h-0">
                         <CodeEditor
-                            initialCode={code}
-                            language={language}
+                            initialCode={currentEditorValue}
+                            language={activeFileName.endsWith('.html') ? 'html' : activeFileName.endsWith('.css') ? 'css' : language}
                             availableRuntimes={availableRuntimes}
                             sandboxEnabled={sandboxEnabled}
-                            onChange={onCodeChange}
+                            onChange={handleActiveFileChange}
                             onRun={onRunCode}
                             onSubmit={onSubmitCode}
                             onCancel={onCancelExecution}
@@ -261,7 +313,8 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                                         ['stderr', 'STDERR'],
                                         ['compiler', 'Compiler'],
                                         ['details', 'Execution Details'],
-                                        ['history', `Submissions (${submissions.length})`]
+                                        ['history', `Submissions (${submissions.length})`],
+                                        ['preview', 'HTML Preview']
                                     ] as [ConsoleTab, string][]
                                 ).map(([id, label]) => (
                                     <button
@@ -307,7 +360,7 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                                     </div>
                                 )}
 
-                                {activeTab === 'stdin' && (
+                                {(activeTab as string) === 'stdin' && (
                                     <div className="space-y-2">
                                         <div className="flex items-center justify-between">
                                             <span className="text-slate-400 text-[11px]">Standard Input (STDIN) for Custom Execution:</span>
@@ -330,19 +383,19 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                                     </div>
                                 )}
 
-                                {activeTab === 'stdout' && (
+                                {(activeTab as string) === 'stdout' && (
                                     <pre className="whitespace-pre-wrap text-emerald-300">{executionState.stdout || 'No standard output.'}</pre>
                                 )}
 
-                                {activeTab === 'stderr' && (
+                                {(activeTab as string) === 'stderr' && (
                                     <pre className="whitespace-pre-wrap text-red-300">{executionState.stderr || 'No standard error.'}</pre>
                                 )}
 
-                                {activeTab === 'compiler' && (
+                                {(activeTab as string) === 'compiler' && (
                                     <pre className="whitespace-pre-wrap text-amber-300">{executionState.compileOutput || 'No compiler diagnostics.'}</pre>
                                 )}
 
-                                {activeTab === 'testcases' && (
+                                {(activeTab as string) === 'testcases' && (
                                     <div className="space-y-2 font-sans">
                                         {executionState.testCaseResults.length > 0 ? (
                                             executionState.testCaseResults.map((tc, idx) => (
@@ -381,7 +434,7 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                                     </div>
                                 )}
 
-                                {activeTab === 'details' && (
+                                {(activeTab as string) === 'details' && (
                                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-sans">
                                         <div className="p-2 rounded bg-slate-900 border border-slate-800">
                                             <span className="text-[10px] text-slate-400 block">Verdict</span>
@@ -402,7 +455,7 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                                     </div>
                                 )}
 
-                                {activeTab === 'history' && (
+                                {(activeTab as string) === 'history' && (
                                     <div className="space-y-1.5 font-sans">
                                         {submissions.length === 0 ? (
                                             <p className="text-slate-400">No submissions recorded yet for this question.</p>
@@ -421,6 +474,17 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                                                 </div>
                                             ))
                                         )}
+                                    </div>
+                                )}
+
+                                {(activeTab as string) === 'preview' && (
+                                    <div className="h-44 rounded overflow-hidden border border-slate-700 bg-white">
+                                        <iframe
+                                            title="Isolated HTML/CSS/JS Preview"
+                                            sandbox="allow-scripts"
+                                            srcDoc={`<!DOCTYPE html><html><head><style>${projectFiles['styles.css'] || ''}</style></head><body>${projectFiles['index.html'] || (language === 'html' ? code : '<p style="font-family:sans-serif;padding:12px;color:#475569">Add index.html to preview HTML/CSS/JS output.</p>')}<script>${language === 'javascript' ? code : (projectFiles['app.js'] || '')}</script></body></html>`}
+                                            className="w-full h-full border-0"
+                                        />
                                     </div>
                                 )}
                             </div>
