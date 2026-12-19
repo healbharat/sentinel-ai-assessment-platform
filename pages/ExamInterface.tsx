@@ -429,85 +429,65 @@ export const ExamInterface: React.FC = () => {
     examAutosaveService.recordNavigation(roundIdx, qIdx);
   };
 
-  // Run Test Cases in Isolated Server Sandbox Worker (Visible Cases Only)
+  // Run Test Cases in Isolated Container Sandbox (Visible Cases Only)
   const handleRunCode = async () => {
     if (!currentQuestion) return;
     setIsRunningTests(true);
     setTestResults(null);
 
     const logs: string[] = [];
-    logs.push(`> Dispatching ${activeLanguage.toUpperCase()} code to isolated sandbox worker...`);
+    logs.push(`> Dispatching ${activeLanguage.toUpperCase()} code to isolated container sandbox...`);
 
     const testCases = (currentQuestion.testCases || []).filter((tc: any) => !tc.isHidden && !tc.hidden);
 
     try {
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-      if (idToken) {
-        const resp = await fetch('/api/exam/code/run', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${idToken}`
-          },
-          body: JSON.stringify({
-            examId: exam?.id,
-            questionId: currentQuestion.id,
-            code: codeValue,
-            visibleTestCases: testCases
-          })
-        });
-        const data = await resp.json();
-        if (resp.ok && data.success) {
-          (data.results || []).forEach((r: any, idx: number) => {
-            if (r.passed) {
-              logs.push(`✓ Visible Test ${idx + 1}: Passed (${data.runtimeMs || 0}ms)`);
-            } else {
-              logs.push(`✗ Visible Test ${idx + 1}: Failed${r.error ? ` — ${r.error}` : ` (expected "${r.expected}", got "${r.actual}")`}`);
-            }
-          });
-          if (data.error) logs.push(`! Runtime Notice: ${data.error}`);
-          logs.push(`--------------------------------------------------`);
-          logs.push(`Result: ${data.passed}/${data.total} visible test cases passed.`);
-          setTestResults({ passed: data.passed, total: data.total, logs });
-          setIsRunningTests(false);
-          return;
-        }
-      }
-
-      // Deterministic local evaluator for unauthenticated Demo Mode
-      let passed = 0;
-      const fnMatch = codeValue.match(/function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/);
-      const fnName = fnMatch?.[1] || 'solution';
-      const compiled = new Function(`${codeValue}; return typeof ${fnName} === 'function' ? ${fnName} : null;`);
-      const fn = compiled();
-
-      if (!fn) {
-        logs.push(`✗ Compilation Error: Function '${fnName}' not found.`);
+      if (!idToken) {
+        logs.push(`! Automated code execution requires an authenticated session and verified container sandbox.`);
+        logs.push(`! Your code draft is auto-saved for authorized human/sandbox evaluation upon submission.`);
         setTestResults({ passed: 0, total: testCases.length, logs });
-        setIsRunningTests(false);
         return;
       }
 
-      testCases.forEach((tc: any, idx: number) => {
-        const rawIn = String(tc.input ?? '').trim();
-        const arg = rawIn === 'true' ? true : rawIn === 'false' ? false : (rawIn !== '' && !Number.isNaN(Number(rawIn)) ? Number(rawIn) : rawIn);
-        const expected = String(tc.expectedOutput ?? tc.output ?? '').trim();
-        try {
-          const actual = String(fn(arg)).trim();
-          if (actual === expected) {
-            passed++;
-            logs.push(`✓ Visible Test ${idx + 1}: Passed`);
-          } else {
-            logs.push(`✗ Visible Test ${idx + 1}: Failed (expected "${expected}", got "${actual}")`);
-          }
-        } catch (err: any) {
-          logs.push(`✗ Visible Test ${idx + 1}: Runtime Error — ${err?.message}`);
-        }
+      const resp = await fetch('/api/exam/code/run', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+          examId: exam?.id,
+          questionId: currentQuestion.id,
+          language: activeLanguage,
+          code: codeValue,
+          visibleTestCases: testCases
+        })
       });
+      const data = await resp.json().catch(() => ({}));
 
-      logs.push(`--------------------------------------------------`);
-      logs.push(`Result: ${passed}/${testCases.length} visible test cases passed.`);
-      setTestResults({ passed, total: testCases.length, logs });
+      if (resp.status === 503 || data.code === 'SANDBOX_DISABLED') {
+        logs.push(`! Automated coding sandbox is currently disabled pending container isolation.`);
+        logs.push(`! Your code draft is preserved and will be routed for authorized human review on submission.`);
+        setTestResults({ passed: 0, total: testCases.length, logs });
+        return;
+      }
+
+      if (resp.ok && data.success) {
+        (data.results || []).forEach((r: any, idx: number) => {
+          if (r.passed) {
+            logs.push(`✓ Visible Test ${idx + 1}: Passed (${data.runtimeMs || 0}ms)`);
+          } else {
+            logs.push(`✗ Visible Test ${idx + 1}: Failed${r.error ? ` — ${r.error}` : ` (expected "${r.expected}", got "${r.actual}")`}`);
+          }
+        });
+        if (data.error) logs.push(`! Runtime Notice: ${data.error}`);
+        logs.push(`--------------------------------------------------`);
+        logs.push(`Result: ${data.passed}/${data.total} visible test cases passed.`);
+        setTestResults({ passed: data.passed, total: data.total, logs });
+      } else {
+        logs.push(`✗ Sandbox Error: ${data.error || 'Execution failed'}`);
+        setTestResults({ passed: 0, total: testCases.length, logs });
+      }
     } catch (err: any) {
       logs.push(`✗ Sandbox Error: ${err?.message || 'Execution failed'}`);
       setTestResults({ passed: 0, total: testCases.length, logs });

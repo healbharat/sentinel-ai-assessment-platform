@@ -102,34 +102,13 @@ class ExamEvaluationService {
                             mcqEarned = Math.max(0, mcqEarned - penalty);
                         }
                     } else if (q.type === QuestionType.CODING) {
-                        // Real Coding Evaluation against actual test cases (no string heuristics)
+                        // Coding submissions are evaluated only by an isolated container sandbox or authorized human reviewer.
+                        // Zero unsafe local code execution (`new Function` / `eval` / `vm`) is permitted.
                         const draft = attempt.codingDrafts[q.id];
                         const code = draft?.code || (typeof candidateAnswer === 'string' ? candidateAnswer : '');
-                        const testCases = q.testCases || [];
-
-                        if (code && code.trim().length > 0 && testCases.length > 0) {
-                            let passedTests = 0;
-                            try {
-                                const fnMatch = code.match(/function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/);
-                                const fnName = fnMatch?.[1] || 'solution';
-                                const fn = new Function(`${code}; return typeof ${fnName} === 'function' ? ${fnName} : null;`)();
-                                if (typeof fn === 'function') {
-                                    testCases.forEach(tc => {
-                                        const rawIn = String(tc.input ?? '').trim();
-                                        const arg = rawIn === 'true' ? true : rawIn === 'false' ? false : (rawIn !== '' && !Number.isNaN(Number(rawIn)) ? Number(rawIn) : rawIn);
-                                        const expected = String((tc as any).expectedOutput ?? tc.output ?? '').trim();
-                                        try {
-                                            if (String(fn(arg)).trim() === expected) passedTests++;
-                                        } catch { /* test case failed */ }
-                                    });
-                                }
-                            } catch { /* compilation error -> 0 passed */ }
-                            const passedRatio = passedTests / testCases.length;
-                            const earned = Math.round(qPoints * passedRatio);
-                            roundScore += earned;
-                            pointsEarned += earned;
-                            codingEarned += earned;
-                            if (passedRatio >= 0.7) roundCorrect++;
+                        if (code && code.trim().length > 0) {
+                            // Pending isolated container sandbox or human evaluator review
+                            codingEarned += 0;
                         }
                     } else {
                         // Subjective / Descriptive Question

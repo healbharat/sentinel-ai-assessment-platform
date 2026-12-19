@@ -1,14 +1,12 @@
 import express from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { spawn } from 'child_process';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import rateLimit from 'express-rate-limit';
 import nodemailer from 'nodemailer';
+import { executeInIsolatedSandbox, isSandboxEnabled } from './sandboxClient.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -1739,70 +1737,8 @@ app.post('/api/exam/attempt/autosave', requireAuth, async (req, res) => {
 });
 
 // =========================================================================
-// PHASE 3: ISOLATED CODE SANDBOX & SERVER-AUTHORITATIVE EXAM ENGINE
+// PHASE 3.1: EXTERNAL ISOLATED CODE SANDBOX & SERVER-AUTHORITATIVE EXAM ENGINE
 // =========================================================================
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const WORKER_PATH = path.join(__dirname, 'codeRunnerWorker.js');
-
-/**
- * Executes candidate code in an isolated child process with empty env (zero secrets),
- * --max-old-space-size=64 memory cap, and hard wall-clock timeout.
- */
-function runCodeInIsolatedWorker(code, testCases, timeoutMs = 1500) {
-    return new Promise((resolve) => {
-        const child = spawn(process.execPath, ['--max-old-space-size=64', WORKER_PATH], {
-            env: {}, // ZERO environment secrets passed to untrusted code
-            stdio: ['pipe', 'pipe', 'pipe']
-        });
-
-        let stdout = '';
-        let stderr = '';
-        let settled = false;
-
-        const hardTimer = setTimeout(() => {
-            if (!settled) {
-                settled = true;
-                child.kill('SIGKILL');
-                resolve({
-                    success: false,
-                    error: 'Execution timed out (CPU/wall-clock limit exceeded).',
-                    passed: 0,
-                    total: testCases.length,
-                    results: testCases.map(tc => ({ passed: false, isHidden: Boolean(tc.isHidden), error: 'Timeout' }))
-                });
-            }
-        }, Math.max(2500, timeoutMs + 1000));
-
-        child.stdout.on('data', (chunk) => {
-            if (stdout.length < 256 * 1024) stdout += chunk.toString();
-        });
-        child.stderr.on('data', (chunk) => {
-            if (stderr.length < 64 * 1024) stderr += chunk.toString();
-        });
-
-        child.on('close', () => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(hardTimer);
-            try {
-                resolve(JSON.parse(stdout || '{}'));
-            } catch {
-                resolve({
-                    success: false,
-                    error: stderr || 'Worker execution failed.',
-                    passed: 0,
-                    total: testCases.length,
-                    results: []
-                });
-            }
-        });
-
-        child.stdin.write(JSON.stringify({ code, testCases, timeoutMs }));
-        child.stdin.end();
-    });
-}
 
 function stripSensitiveExamKeys(examData) {
     if (!examData) return examData;
@@ -1892,11 +1828,11 @@ app.post('/api/exam/attempt/start', requireAuth, async (req, res) => {
 });
 
 /**
- * Isolated coding test runner for visible test cases only
+ * Isolated coding test runner for visible test cases only (disabled unless CODE_SANDBOX_URL is configured)
  */
 app.post('/api/exam/code/run', requireAuth, async (req, res) => {
     try {
-        const { examId, questionId, code, visibleTestCases } = req.body || {};
+        const { examId, questionId, code, language = 'javascript', visibleTestCases } = req.body || {};
         if (!code || typeof code !== 'string') {
             return res.status(400).json({ success: false, error: 'Source code is required.' });
         }
@@ -1913,9 +1849,23 @@ app.post('/api/exam/code/run', requireAuth, async (req, res) => {
             }
         }
 
-        const execResult = await runCodeInIsolatedWorker(code, casesToRun, 1500);
+        const execResult = await executeInIsolatedSandbox({
+            code,
+            language,
+            testCases: casesToRun,
+            timeoutMs: 2000
+        });
+
+        if (execResult.disabled) {
+            return res.status(503).json({
+                success: false,
+                code: 'SANDBOX_DISABLED',
+                error: execResult.error
+            });
+        }
+
         res.json({
-            success: true,
+            success: execResult.success,
             passed: execResult.passed || 0,
             total: execResult.total || casesToRun.length,
             runtimeMs: execResult.runtimeMs || 0,
@@ -1923,6 +1873,9 @@ app.post('/api/exam/code/run', requireAuth, async (req, res) => {
             results: execResult.results || []
         });
     } catch (e) {
+        if (e?.message === 'SANDBOX_QUEUE_FULL') {
+            return res.status(429).json({ success: false, error: 'Code execution queue is full. Please retry shortly.' });
+        }
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -1969,7 +1922,7 @@ app.post('/api/exam/incident', requireAuth, async (req, res) => {
 });
 
 /**
- * Server-authoritative final exam submission & grading (MCQ + Isolated Coding Worker)
+ * Server-authoritative atomic final exam submission & grading
  */
 app.post('/api/exam/submit', requireAuth, async (req, res) => {
     try {
@@ -1979,18 +1932,35 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
         }
 
         const attemptRef = adminDb.collection('exam_attempts').doc(attemptId);
-        const attemptSnap = await attemptRef.get();
-        if (!attemptSnap.exists) {
-            return res.status(404).json({ success: false, error: 'Attempt not found.' });
-        }
+        const submittedAt = new Date().toISOString();
 
-        const attempt = attemptSnap.data();
-        if (attempt.candidateId !== req.user.uid && !isSuperAdminRole(req.user.role)) {
-            return res.status(403).json({ success: false, error: 'Forbidden: Cannot submit another candidate attempt.' });
-        }
-        if (attempt.status === 'SUBMITTED') {
-            return res.status(409).json({ success: false, error: 'Attempt has already been submitted.' });
-        }
+        // Atomic lock: prevent concurrent double-submission via Firestore runTransaction
+        const attempt = await adminDb.runTransaction(async (tx) => {
+            const snap = await tx.get(attemptRef);
+            if (!snap.exists) {
+                const err = new Error('Attempt not found.');
+                err.statusCode = 404;
+                throw err;
+            }
+            const data = snap.data();
+            if (data.candidateId !== req.user.uid && !isSuperAdminRole(req.user.role)) {
+                const err = new Error('Forbidden: Cannot submit another candidate attempt.');
+                err.statusCode = 403;
+                throw err;
+            }
+            if (data.status === 'SUBMITTED') {
+                const err = new Error('Attempt has already been submitted.');
+                err.statusCode = 409;
+                throw err;
+            }
+            tx.update(attemptRef, {
+                status: 'SUBMITTED',
+                submittedAt,
+                answers: bodyAnswers || data.answers || {},
+                codingDrafts: bodyDrafts || data.codingDrafts || {}
+            });
+            return data;
+        });
 
         const examSnap = await adminDb.collection('exams').doc(attempt.examId).get();
         if (!examSnap.exists) {
@@ -2005,6 +1975,7 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
         let pointsEarned = 0;
         let mcqEarned = 0;
         let codingEarned = 0;
+        let codingReviewRequired = false;
         const roundScores = [];
 
         for (const round of (exam.rounds || []).filter(r => r.isEnabled !== false)) {
@@ -2023,13 +1994,26 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
                     const testCases = Array.isArray(q.testCases) ? q.testCases : [];
 
                     if (code && code.trim().length > 0 && testCases.length > 0) {
-                        const execRes = await runCodeInIsolatedWorker(code, testCases, 1500);
-                        const ratio = execRes.total > 0 ? (execRes.passed / execRes.total) : 0;
-                        const earned = Math.round(qPoints * ratio);
-                        roundScore += earned;
-                        pointsEarned += earned;
-                        codingEarned += earned;
-                        if (ratio >= 0.99) roundCorrect++;
+                        if (!isSandboxEnabled()) {
+                            codingReviewRequired = true;
+                        } else {
+                            const execRes = await executeInIsolatedSandbox({
+                                code,
+                                language: draft?.language || 'javascript',
+                                testCases,
+                                timeoutMs: 2000
+                            });
+                            if (execRes.success && execRes.total > 0) {
+                                const ratio = execRes.passed / execRes.total;
+                                const earned = Math.round(qPoints * ratio);
+                                roundScore += earned;
+                                pointsEarned += earned;
+                                codingEarned += earned;
+                                if (ratio >= 0.99) roundCorrect++;
+                            } else {
+                                codingReviewRequired = true;
+                            }
+                        }
                     }
                 } else {
                     const ans = finalAnswers[q.id];
@@ -2068,9 +2052,8 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
         const tabSwitches = incidents.filter(i => i.type === 'TAB_SWITCH').length;
         const faceAlerts = incidents.filter(i => i.type === 'FACE_MISSING' || i.type === 'MULTIPLE_FACES').length;
         const serverCheatScore = Math.min(100, phoneAlerts * 25 + tabSwitches * 10 + faceAlerts * 10);
-        const requiresHumanReview = serverCheatScore >= 30 || phoneAlerts > 0;
+        const requiresHumanReview = codingReviewRequired || serverCheatScore >= 30 || phoneAlerts > 0;
 
-        const submittedAt = new Date().toISOString();
         const resultId = `res_${attemptId}`;
         const resultRecord = {
             id: resultId,
@@ -2086,8 +2069,9 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
             pointsEarned,
             totalPossible,
             cheatScore: serverCheatScore,
+            codingReviewRequired,
             status: requiresHumanReview ? 'Under Review' : (percentage >= (exam.passingScore || 60) ? 'Shortlisted' : 'Completed'),
-            isPublished: false, // Confidential until authorized HR publication
+            isPublished: false,
             roundScores,
             breakdown: { mcq: mcqEarned, coding: codingEarned },
             incidentSummary: {
@@ -2101,22 +2085,18 @@ app.post('/api/exam/submit', requireAuth, async (req, res) => {
         };
 
         await adminDb.collection('results').doc(resultId).set(resultRecord);
-        await attemptRef.set({
-            status: 'SUBMITTED',
-            submittedAt,
-            answers: finalAnswers,
-            codingDrafts: finalDrafts
-        }, { merge: true });
 
         res.json({
             success: true,
             resultId,
             status: 'SUBMITTED',
             isPublished: false,
-            message: 'Exam submitted and evaluated securely. Results await authorized HR publication.'
+            codingReviewRequired,
+            message: 'Exam submitted atomically and evaluated securely. Results await authorized HR publication.'
         });
     } catch (e) {
-        res.status(500).json({ success: false, error: e.message });
+        const code = e?.statusCode || 500;
+        res.status(code).json({ success: false, error: e.message });
     }
 });
 
@@ -2167,7 +2147,7 @@ app.post('/api/exam/review/decide', requireAuth, requireRole(...STAFF_ROLES), as
     }
 });
 
-export { generateStructuredCurriculumQuestions, callGeminiApi, runCodeInIsolatedWorker };
+export { generateStructuredCurriculumQuestions, callGeminiApi, executeInIsolatedSandbox };
 
 // Only listen if run directly
 if (process.argv[1] && process.argv[1].endsWith('server/index.js')) {
