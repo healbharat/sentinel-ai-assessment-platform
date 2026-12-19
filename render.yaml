@@ -21,3 +21,9 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: CODE_SANDBOX_EMERGENCY_DISABLE
+        value: "true"
+      - key: CODE_SANDBOX_URL
+        sync: false
+      - key: CODE_SANDBOX_SECRET
+        sync: false

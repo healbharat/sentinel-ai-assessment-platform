@@ -38,9 +38,17 @@ function releaseSlot() {
     }
 }
 
+function getSandboxUrl() {
+    return (process.env.CODE_SANDBOX_URL || process.env.SANDBOX_SERVICE_URL || '').trim();
+}
+
+function getSandboxSecret() {
+    return (process.env.CODE_SANDBOX_SECRET || process.env.SANDBOX_HMAC_SECRET || '').trim();
+}
+
 export function isSandboxEnabled() {
     if (process.env.CODE_SANDBOX_EMERGENCY_DISABLE === 'true') return false;
-    return Boolean(process.env.CODE_SANDBOX_URL && process.env.CODE_SANDBOX_SECRET);
+    return Boolean(getSandboxUrl() && getSandboxSecret());
 }
 
 export async function fetchSandboxRuntimes() {
@@ -48,7 +56,7 @@ export async function fetchSandboxRuntimes() {
         return { sandboxEnabled: false, runtimes: [] };
     }
     try {
-        const base = process.env.CODE_SANDBOX_URL.replace(/\/execute\/?$/, '');
+        const base = getSandboxUrl().replace(/\/execute\/?$/, '');
         const resp = await fetch(`${base}/runtimes`);
         if (!resp.ok) return { sandboxEnabled: false, runtimes: [] };
         return await resp.json();
@@ -106,11 +114,11 @@ export async function executeInIsolatedSandbox({
         const timestamp = String(Date.now());
         const nonce = crypto.randomBytes(16).toString('hex');
         const signature = crypto
-            .createHmac('sha256', process.env.CODE_SANDBOX_SECRET)
+            .createHmac('sha256', getSandboxSecret())
             .update(`${timestamp}.${nonce}.${payload}`)
             .digest('hex');
 
-        const resp = await fetch(process.env.CODE_SANDBOX_URL, {
+        const resp = await fetch(getSandboxUrl(), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',

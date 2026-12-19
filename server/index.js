@@ -774,7 +774,7 @@ Important: Ensure realistic, high-quality, practical interview-grade questions. 
  * POST /api/invitations/create
  * Secure backend invitation token generator
  */
-app.post('/api/invitations/create', requireAuth, requireRole(...STAFF_ROLES), (req, res) => {
+app.post('/api/invitations/create', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
     try {
         const { candidateEmail, candidateName, examId, organizationId, expiryDays = 7, attemptLimit = 1 } = req.body;
         if (!requireTenantAccess(req, organizationId)) {
@@ -783,6 +783,27 @@ app.post('/api/invitations/create', requireAuth, requireRole(...STAFF_ROLES), (r
 
         if (!candidateEmail || !examId) {
             return res.status(400).json({ success: false, error: 'candidateEmail and examId are required' });
+        }
+
+        if (!isSandboxEnabled()) {
+            const examSnap = await adminDb.collection('exams').doc(examId).get().catch(() => null);
+            if (examSnap?.exists) {
+                const examData = examSnap.data() || {};
+                const hasCoding = (examData.rounds || []).some(
+                    (r) =>
+                        r.isEnabled !== false &&
+                        (r.type === 'CODING' ||
+                            r.type === 'LIVE_CODING' ||
+                            (r.questions || []).some((q) => q.type === 'CODING'))
+                ) || (examData.questions || []).some((q) => q.type === 'CODING');
+                if (hasCoding) {
+                    return res.status(409).json({
+                        success: false,
+                        code: 'SANDBOX_DISABLED',
+                        error: 'Cannot schedule or invite candidates to a coding assessment while isolated code execution is disabled.'
+                    });
+                }
+            }
         }
 
         const token = crypto.randomBytes(24).toString('hex');
