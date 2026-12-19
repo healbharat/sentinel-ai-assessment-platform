@@ -4,11 +4,13 @@ import crypto from 'crypto';
 import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import nodemailer from 'nodemailer';
 import { executeInIsolatedSandbox, isSandboxEnabled } from './sandboxClient.js';
 
 const app = express();
+// Render's managed ingress is the trusted reverse proxy; never trust arbitrary forwarded chains.
+if (process.env.RENDER === 'true') app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3001;
 
 // Initialize Firebase Admin SDK (supports FIREBASE_SERVICE_ACCOUNT_JSON / BASE64 on Render, or ADC locally)
