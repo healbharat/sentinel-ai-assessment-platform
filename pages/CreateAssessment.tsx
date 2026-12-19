@@ -54,7 +54,8 @@ import {
     FileCode,
     HelpCircle,
     Layers,
-    Binary
+    Binary,
+    AlertTriangle
 } from 'lucide-react';
 
 const ROUND_PRESETS: { label: string; description: string; rounds: RoundConfig[] }[] = [
@@ -261,7 +262,7 @@ export const CreateAssessment: React.FC = () => {
     const [aiDifficulty, setAiDifficulty] = useState<QuestionDifficulty>(QuestionDifficulty.MEDIUM);
     const [aiCount, setAiCount] = useState<number>(5);
     const [aiCustomCount, setAiCustomCount] = useState<string>('10');
-    const [aiSelectedTypes, setAiSelectedTypes] = useState<QuestionType[]>([QuestionType.MCQ, QuestionType.CODING]);
+    const [aiSelectedTypes, setAiSelectedTypes] = useState<QuestionType[]>([QuestionType.MCQ]);
     const [isGeneratingAI, setIsGeneratingAI] = useState(false);
     const [aiGeneratedQuestions, setAiGeneratedQuestions] = useState<Question[]>([]);
     const [aiSaveToQuestionBank, setAiSaveToQuestionBank] = useState(true);
@@ -650,9 +651,20 @@ export const CreateAssessment: React.FC = () => {
             return;
         }
 
+        const activeRounds = rounds.filter(r => r.isEnabled);
+        const hasCodingRoundOrQuestion = activeRounds.some(
+            r =>
+                r.type === RoundType.CODING ||
+                r.type === RoundType.LIVE_CODING ||
+                (r.questions || []).some(q => q.type === QuestionType.CODING)
+        );
+        if (hasCodingRoundOrQuestion) {
+            alert('Automated coding execution is currently disabled pending isolated sandbox infrastructure approval. Remove coding rounds/questions before publishing.');
+            return;
+        }
+
         setIsSaving(true);
         try {
-            const activeRounds = rounds.filter(r => r.isEnabled);
             const totalDuration = activeRounds.reduce((acc, r) => acc + (r.durationMinutes || 0), 0);
             const totalQuestionsCount = activeRounds.reduce((acc, r) => acc + (r.questions?.length || 0), 0);
 
@@ -778,6 +790,12 @@ export const CreateAssessment: React.FC = () => {
                 </div>
 
                 {/* Sub-Tabs Navigation */}
+                <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                        <strong>Automated Coding Execution Unavailable:</strong> Container-isolated coding execution is disabled pending infrastructure approval. Coding rounds and coding questions cannot be scheduled or published.
+                    </span>
+                </div>
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-6 text-xs font-semibold border-t border-slate-100">
                     <button
                         onClick={() => setActiveTab('details')}
@@ -1503,7 +1521,7 @@ export const CreateAssessment: React.FC = () => {
                                         <option value={RoundType.LOGICAL}>Logical Reasoning</option>
                                         <option value={RoundType.VERBAL}>Verbal Ability</option>
                                         <option value={RoundType.TECHNICAL_MCQ}>Technical Core MCQ</option>
-                                        <option value={RoundType.LIVE_CODING}>Live Algorithmic Coding</option>
+                                        <option value={RoundType.LIVE_CODING} disabled>Live Algorithmic Coding (Unavailable — Sandbox Disabled)</option>
                                         <option value={RoundType.PROGRAMMING}>Programming Foundations</option>
                                         <option value={RoundType.DATABASE_SQL}>Database & SQL Querying</option>
                                         <option value={RoundType.SYSTEM_DESIGN}>System Architecture & Design</option>
@@ -1716,23 +1734,28 @@ export const CreateAssessment: React.FC = () => {
                                 <div className="flex items-center justify-between pt-2">
                                     <div className="flex items-center gap-3">
                                         <span className="font-semibold text-slate-700">Question Formats:</span>
-                                        {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE].map(t => (
-                                            <label key={t} className="flex items-center gap-1.5 cursor-pointer">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={aiSelectedTypes.includes(t)}
-                                                    onChange={(e) => {
-                                                        if (e.target.checked) {
-                                                            setAiSelectedTypes([...aiSelectedTypes, t]);
-                                                        } else if (aiSelectedTypes.length > 1) {
-                                                            setAiSelectedTypes(aiSelectedTypes.filter(st => st !== t));
-                                                        }
-                                                    }}
-                                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                                                />
-                                                <span className="text-slate-800">{t}</span>
-                                            </label>
-                                        ))}
+                                        {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE].map(t => {
+                                            const isCodingDisabled = t === QuestionType.CODING;
+                                            return (
+                                                <label key={t} className={`flex items-center gap-1.5 ${isCodingDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                                                    <input
+                                                        type="checkbox"
+                                                        disabled={isCodingDisabled}
+                                                        checked={!isCodingDisabled && aiSelectedTypes.includes(t)}
+                                                        onChange={(e) => {
+                                                            if (isCodingDisabled) return;
+                                                            if (e.target.checked) {
+                                                                setAiSelectedTypes([...aiSelectedTypes, t]);
+                                                            } else if (aiSelectedTypes.length > 1) {
+                                                                setAiSelectedTypes(aiSelectedTypes.filter(st => st !== t));
+                                                            }
+                                                        }}
+                                                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                                    />
+                                                    <span className="text-slate-800">{isCodingDisabled ? `${t} (Unavailable)` : t}</span>
+                                                </label>
+                                            );
+                                        })}
                                     </div>
 
                                     <Button
@@ -2022,19 +2045,25 @@ export const CreateAssessment: React.FC = () => {
 
                         {/* Type Selector Tabs */}
                         <div className="px-6 pt-4 flex gap-4 border-b border-slate-100 text-xs font-semibold">
-                            {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE, QuestionType.SCENARIO].map(t => (
-                                <button
-                                    key={t}
-                                    onClick={() => setManualQuestionType(t)}
-                                    className={`pb-2.5 border-b-2 transition-colors ${
-                                        manualQuestionType === t 
-                                            ? 'border-blue-600 text-blue-600' 
-                                            : 'border-transparent text-slate-500 hover:text-slate-800'
-                                    }`}
-                                >
-                                    {t}
-                                </button>
-                            ))}
+                            {[QuestionType.MCQ, QuestionType.CODING, QuestionType.SUBJECTIVE, QuestionType.SCENARIO].map(t => {
+                                const isCodingDisabled = t === QuestionType.CODING;
+                                return (
+                                    <button
+                                        key={t}
+                                        disabled={isCodingDisabled}
+                                        onClick={() => !isCodingDisabled && setManualQuestionType(t)}
+                                        className={`pb-2.5 border-b-2 transition-colors ${
+                                            isCodingDisabled
+                                                ? 'border-transparent text-slate-300 cursor-not-allowed'
+                                                : manualQuestionType === t
+                                                    ? 'border-blue-600 text-blue-600'
+                                                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                                        }`}
+                                    >
+                                        {isCodingDisabled ? `${t} (Unavailable)` : t}
+                                    </button>
+                                );
+                            })}
                         </div>
 
                         {/* Form Fields */}

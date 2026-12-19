@@ -674,7 +674,7 @@ export const ExamInterface: React.FC = () => {
                 Live Client Demo
               </span>
               <span>
-                Multi-Round MCQs, Coding Sandbox &amp; Real-Time AI Proctoring (VisionGuard, Phone Detection, FocusGuard, AudioGuard) are active.
+                Multi-Round MCQs &amp; Real-Time AI Proctoring (VisionGuard, Phone Detection, FocusGuard, AudioGuard) are active (Automated Coding Sandbox: Disabled).
               </span>
             </div>
             <button
