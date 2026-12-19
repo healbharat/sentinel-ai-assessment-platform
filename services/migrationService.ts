@@ -17,7 +17,7 @@ export const HEAL_BHARAT_ORGANIZATION: Organization = {
     id: HEAL_BHARAT_ORG_ID,
     name: HEAL_BHARAT_ORG_NAME,
     type: 'INTERNAL',
-    email: 'admin@sentinel.ai',
+    email: 'support.sentinelai@gmail.com',
     phone: '+91-9876543210',
     address: 'Heal Bharat Services Enterprise Center, New Delhi, India',
     city: 'New Delhi',
@@ -38,7 +38,7 @@ export const HEAL_BHARAT_ORGANIZATION: Organization = {
 export const HEAL_BHARAT_ADMIN_USER: User = {
     id: 'admin',
     name: 'Super Admin',
-    email: 'admin@sentinel.ai',
+    email: 'support.sentinelai@gmail.com',
     role: UserRole.SUPER_ADMIN,
     organizationId: HEAL_BHARAT_ORG_ID,
     avatarUrl: 'https://ui-avatars.com/api/?name=Super+Admin&background=2563eb&color=fff'

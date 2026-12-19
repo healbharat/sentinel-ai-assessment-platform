@@ -12,7 +12,7 @@ export const AdminMfaPage: React.FC = () => {
 
   const adminInfo = location.state?.admin || {
     name: 'Super Admin',
-    email: 'admin@sentinel.ai',
+    email: 'support.sentinelai@gmail.com',
     role: 'SUPER_ADMIN'
   };
 
