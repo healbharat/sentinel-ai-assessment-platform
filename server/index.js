@@ -2160,6 +2160,87 @@ app.post('/api/exam/review/decide', requireAuth, requireRole(...STAFF_ROLES), as
     }
 });
 
+/**
+ * Server-authorized Public Organization Registration
+ * Creates PENDING_APPROVAL organization, initial staff user, custom claims, and audit log.
+ */
+app.post('/api/organizations/register', requireAuth, async (req, res) => {
+    try {
+        const body = req.body || {};
+        const name = String(body.name || '').trim();
+        const type = String(body.type || 'COMPANY').toUpperCase();
+        const email = String(req.user.email || body.email || '').trim().toLowerCase();
+        const authPersonName = String(body.authPersonName || '').trim();
+
+        if (!name || !email || !authPersonName) {
+            return res.status(400).json({ success: false, error: 'Organization name, email, and authorized person name are required.' });
+        }
+        if (!['COMPANY', 'COLLEGE', 'TRAINING_CENTER'].includes(type)) {
+            return res.status(400).json({ success: false, error: 'Invalid organization type.' });
+        }
+
+        const userRole = type === 'COLLEGE' ? 'COLLEGE_ADMIN' : type === 'TRAINING_CENTER' ? 'TRAINER' : 'COMPANY_HR';
+        const orgId = 'org_' + Date.now().toString(36) + '_' + crypto.randomBytes(3).toString('hex');
+        const createdAt = new Date().toISOString();
+
+        const newOrg = {
+            id: orgId,
+            name,
+            type,
+            email,
+            phone: String(body.phone || '').trim(),
+            address: String(body.address || '').trim(),
+            city: String(body.city || '').trim(),
+            state: String(body.state || '').trim(),
+            country: String(body.country || '').trim(),
+            website: String(body.website || '').trim(),
+            authPersonName,
+            authPersonDesignation: String(body.authPersonDesignation || '').trim(),
+            registrationNumber: String(body.registrationNumber || '').trim(),
+            registrationProofUrl: String(body.registrationProofUrl || ''),
+            logoUrl: String(body.logoUrl || ''),
+            status: 'PENDING_APPROVAL',
+            isInternal: false,
+            plan: 'STARTER',
+            createdAt,
+            quota: {
+                assessmentLimit: 100,
+                candidateLimit: 250,
+                staffLimit: 3,
+                liveProctoring: false,
+                customBranding: false
+            }
+        };
+
+        const newAdminUser = {
+            id: req.user.uid,
+            name: authPersonName,
+            email,
+            role: userRole,
+            organizationId: orgId,
+            status: 'PENDING_APPROVAL',
+            avatarUrl: `https://ui-avatars.com/api/?name=${encodeURIComponent(authPersonName)}&background=4f46e5&color=fff`,
+            createdAt
+        };
+
+        await adminDb.collection('organizations').doc(orgId).set(newOrg);
+        await adminDb.collection('users').doc(req.user.uid).set(newAdminUser);
+        await adminAuth.setCustomUserClaims(req.user.uid, { role: userRole, organizationId: orgId });
+        await adminDb.collection('audit_logs').add({
+            actor: 'Public Portal',
+            action: 'Public Organization Registration',
+            details: `Organization: ${name} (${type}) registered by ${authPersonName} (${email}). Status: PENDING_APPROVAL`,
+            severity: 'Info',
+            organizationId: orgId,
+            timestamp: createdAt
+        });
+
+        res.json({ success: true, organization: newOrg, user: newAdminUser });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message || 'Organization registration failed.' });
+    }
+});
+
 export { generateStructuredCurriculumQuestions, callGeminiApi, executeInIsolatedSandbox };
 
 // Only listen if run directly

@@ -12,6 +12,7 @@ import {
     HEAL_BHARAT_ORGANIZATION,
     ensureHealBharatOrganization
 } from './migrationService';
+import { apiUrl } from './apiConfig';
 
 const SESSION_KEY = 'sentinel_session';
 const ORG_SESSION_KEY = 'sentinel_org_session';
@@ -127,63 +128,42 @@ export const registerPublicOrganization = async (
     const uid = userCred.user.uid;
     await updateProfile(userCred.user, { displayName: form.authPersonName.trim() }).catch(() => {});
 
-    const orgId = 'org_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5);
-
-    // Initial role based on Organization Category
-    let userRole = UserRole.ORG_ADMIN;
-    if (form.type === 'COMPANY') userRole = UserRole.COMPANY_HR;
-    else if (form.type === 'COLLEGE') userRole = UserRole.COLLEGE_ADMIN;
-    else if (form.type === 'TRAINING_CENTER') userRole = UserRole.TRAINER;
-
-    const newOrg: Organization = {
-        id: orgId,
-        name: form.name.trim(),
-        type: form.type,
-        email: cleanEmail,
-        phone: form.phone.trim(),
-        address: form.address.trim(),
-        city: form.city.trim(),
-        state: form.state.trim(),
-        country: form.country.trim(),
-        website: form.website?.trim() || '',
-        authPersonName: form.authPersonName.trim(),
-        authPersonDesignation: form.authPersonDesignation.trim(),
-        registrationNumber: form.registrationNumber?.trim() || '',
-        registrationProofUrl: form.registrationProofUrl || '',
-        logoUrl: form.logoUrl || '',
-        status: 'PENDING_APPROVAL',
-        plan: 'STARTER',
-        createdAt: new Date().toISOString(),
-        quota: {
-            assessmentLimit: 100,
-            candidateLimit: 250,
-            staffLimit: 3,
-            liveProctoring: false,
-            customBranding: false
-        }
-    };
-
-    const newAdminUser: User = {
-        id: uid,
-        name: form.authPersonName.trim(),
-        email: cleanEmail,
-        role: userRole,
-        organizationId: orgId,
-        avatarUrl: `https://ui-avatars.com/api/?name=${encodeURIComponent(form.authPersonName)}&background=4f46e5&color=fff`
-    };
-
-    // Store in DB without password
-    await db.addOrganization(newOrg);
-    await db.addUser(newAdminUser);
-
-    // Record Audit Log
-    await db.addLog({
-        actor: 'Public Portal',
-        action: 'Public Organization Registration',
-        details: `Organization: ${newOrg.name} (${newOrg.type}) registered by ${newOrg.authPersonName} (${newOrg.email}). Status: PENDING_APPROVAL`,
-        severity: 'Info',
-        organizationId: orgId
+    const idToken = await userCred.user.getIdToken(true);
+    const resp = await fetch(apiUrl('/api/organizations/register'), {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+            name: form.name.trim(),
+            type: form.type,
+            email: cleanEmail,
+            phone: form.phone.trim(),
+            address: form.address.trim(),
+            city: form.city.trim(),
+            state: form.state.trim(),
+            country: form.country.trim(),
+            website: form.website?.trim() || '',
+            authPersonName: form.authPersonName.trim(),
+            authPersonDesignation: form.authPersonDesignation.trim(),
+            registrationNumber: form.registrationNumber?.trim() || '',
+            registrationProofUrl: form.registrationProofUrl || '',
+            logoUrl: form.logoUrl || ''
+        })
     });
+
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.success) {
+        await userCred.user.delete().catch(() => {});
+        throw new Error(data.error || 'Organization registration failed.');
+    }
+
+    // Refresh ID token so server-assigned custom claims { role, organizationId } are active immediately
+    await userCred.user.getIdToken(true).catch(() => {});
+
+    const newOrg: Organization = data.organization;
+    const newAdminUser: User = data.user;
 
     // Save session
     localStorage.setItem(SESSION_KEY, JSON.stringify(newAdminUser));
