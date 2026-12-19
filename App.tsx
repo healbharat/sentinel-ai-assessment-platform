@@ -43,6 +43,7 @@ const AdminLoginPage = lazy(() => import('./pages/admin/AdminLoginPage').then(m 
 const AdminMfaPage = lazy(() => import('./pages/admin/AdminMfaPage').then(m => ({ default: m.AdminMfaPage })));
 const AdminForgotPasswordPage = lazy(() => import('./pages/admin/AdminForgotPasswordPage').then(m => ({ default: m.AdminForgotPasswordPage })));
 const AdminSecurityPage = lazy(() => import('./pages/admin/AdminSecurityPage').then(m => ({ default: m.AdminSecurityPage })));
+const CodingEvaluationDashboard = lazy(() => import('./pages/admin/CodingEvaluationDashboard').then(m => ({ default: m.CodingEvaluationDashboard })));
 const PilotCompanyOnboardingWizard = lazy(() => import('./components/onboarding/PilotCompanyOnboardingWizard').then(m => ({ default: m.PilotCompanyOnboardingWizard })));
 
 // Workday Lazy Pages
@@ -141,6 +142,7 @@ const App: React.FC = () => {
                       <Route path="/create-assessment" element={<CreateAssessment />} />
                       <Route path="/task-submissions" element={<TaskSubmissionsDashboard />} />
                       <Route path="/internship-reviews" element={<AdminInternshipReviews />} />
+                      <Route path="/coding-reviews" element={<CodingEvaluationDashboard />} />
                     </Route>
 
                     {/* Standalone Protected Routes (No Sidebar) */}

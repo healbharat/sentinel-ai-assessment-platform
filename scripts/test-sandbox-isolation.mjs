@@ -83,6 +83,7 @@ async function main() {
         await test('Env Isolation: candidate code cannot read host process.env secrets (env: {})', async () => {
             const res = await executeInIsolatedSandbox({
                 code: 'function solution(){ return typeof process !== "undefined" ? JSON.stringify(process.env) : "no-proc"; }',
+                ioMode: 'FUNCTION',
                 testCases: [{ input: [], expected: '{}' }]
             });
             assert.strictEqual(res.success, true);
@@ -92,6 +93,7 @@ async function main() {
         await test('Timeout Enforcement: infinite loop is killed cleanly within timeoutMs', async () => {
             const res = await executeInIsolatedSandbox({
                 code: 'function solution(){ while(true){} }',
+                ioMode: 'FUNCTION',
                 testCases: [{ input: [], expected: 1 }],
                 timeoutMs: 400
             });
@@ -102,6 +104,7 @@ async function main() {
         await test('Hidden Test Case Protection: strips actual/expected from hidden tests', async () => {
             const res = await executeInIsolatedSandbox({
                 code: 'function solution(a,b){ return a + b; }',
+                ioMode: 'FUNCTION',
                 testCases: [
                     { input: [2, 3], expected: 5, isHidden: false },
                     { input: [10, 20], expected: 30, isHidden: true }

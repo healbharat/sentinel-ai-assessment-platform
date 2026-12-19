@@ -4,7 +4,8 @@ import { apiUrl } from '../services/apiConfig';
 import { ExamHeader } from '../components/ExamHeader';
 import { ProctorCam, ProctorTelemetry } from '../components/ProctorCam';
 import { ExamWarningModal } from '../components/ExamWarningModal';
-import { CodeEditor } from '../components/CodeEditor';
+import { CodingWorkspace, ConsoleExecutionState } from '../components/CodingWorkspace';
+import { fetchVerifiedRuntimes, CODING_LANGUAGE_REGISTRY, CodingLanguageSpec } from '../services/codingRuntimeRegistry';
 import { Button } from '../components/ui/Button';
 import { db } from '../services/db';
 import { auth } from '../services/firebase';
@@ -91,7 +92,30 @@ export const ExamInterface: React.FC = () => {
   const [codeValue, setCodeValue] = useState<string>('');
   const [activeLanguage, setActiveLanguage] = useState<string>('javascript');
   const [isRunningTests, setIsRunningTests] = useState(false);
-  const [testResults, setTestResults] = useState<{ passed: number; total: number; logs: string[] } | null>(null);
+  const [isSubmittingCode, setIsSubmittingCode] = useState(false);
+  const [customInput, setCustomInput] = useState<string>('');
+  const [availableRuntimes, setAvailableRuntimes] = useState<CodingLanguageSpec[]>(CODING_LANGUAGE_REGISTRY);
+  const [sandboxEnabled, setSandboxEnabled] = useState<boolean>(false);
+  const [codingSubmissions, setCodingSubmissions] = useState<Record<string, any[]>>({});
+  const [executionState, setExecutionState] = useState<ConsoleExecutionState>({
+    stdout: '',
+    stderr: '',
+    compileOutput: '',
+    testCaseResults: []
+  });
+  const codeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    auth.currentUser?.getIdToken().catch(() => undefined).then((tok) => {
+      fetchVerifiedRuntimes(tok).then((res) => {
+        if (!mounted) return;
+        setAvailableRuntimes(res.runtimes);
+        setSandboxEnabled(res.sandboxEnabled);
+      });
+    });
+    return () => { mounted = false; };
+  }, []);
 
   // Proctoring & Integrity
   const [cheatScore, setCheatScore] = useState<number>(0);
@@ -430,71 +454,111 @@ export const ExamInterface: React.FC = () => {
     examAutosaveService.recordNavigation(roundIdx, qIdx);
   };
 
-  // Run Test Cases in Isolated Container Sandbox (Visible Cases Only)
-  const handleRunCode = async () => {
+  const executeCodeRequest = async (mode: 'RUN_VISIBLE' | 'CUSTOM_STDIN' | 'SUBMIT') => {
     if (!currentQuestion) return;
-    setIsRunningTests(true);
-    setTestResults(null);
+    if (mode === 'SUBMIT') setIsSubmittingCode(true);
+    else setIsRunningTests(true);
 
-    const logs: string[] = [];
-    logs.push(`> Dispatching ${activeLanguage.toUpperCase()} code to isolated container sandbox...`);
+    codeAbortRef.current?.abort();
+    const controller = new AbortController();
+    codeAbortRef.current = controller;
 
-    const testCases = (currentQuestion.testCases || []).filter((tc: any) => !tc.isHidden && !tc.hidden);
+    const visibleTestCases = (currentQuestion.testCases || []).filter((tc: any) => !tc.isHidden && !tc.hidden);
 
     try {
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
       if (!idToken) {
-        logs.push(`! Automated code execution requires an authenticated session and verified container sandbox.`);
-        logs.push(`! Your code draft is auto-saved for authorized human/sandbox evaluation upon submission.`);
-        setTestResults({ passed: 0, total: testCases.length, logs });
+        setExecutionState({
+          verdict: 'INFRASTRUCTURE_UNAVAILABLE',
+          stdout: '',
+          stderr: '',
+          compileOutput: '',
+          testCaseResults: [],
+          message: 'Automated code execution requires an authenticated session. Your code draft is auto-saved.'
+        });
         return;
       }
 
-      const resp = await fetch(apiUrl('/api/exam/code/run'), {
+      const endpoint = mode === 'SUBMIT' ? '/api/exam/code/submit' : '/api/exam/code/run';
+      const resp = await fetch(apiUrl(endpoint), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${idToken}`
         },
+        signal: controller.signal,
         body: JSON.stringify({
+          attemptId: activeAttemptRef.current?.attemptId || activeAttempt?.attemptId,
           examId: exam?.id,
           questionId: currentQuestion.id,
           language: activeLanguage,
           code: codeValue,
-          visibleTestCases: testCases
+          customInput: mode === 'CUSTOM_STDIN' ? customInput : undefined,
+          mode,
+          visibleTestCases
         })
       });
       const data = await resp.json().catch(() => ({}));
 
-      if (resp.status === 503 || data.code === 'SANDBOX_DISABLED') {
-        logs.push(`! Automated coding sandbox is currently disabled pending container isolation.`);
-        logs.push(`! Your code draft is preserved and will be routed for authorized human review on submission.`);
-        setTestResults({ passed: 0, total: testCases.length, logs });
+      if (resp.status === 503 || data.code === 'SANDBOX_DISABLED' || data.verdict === 'PENDING_EVALUATION') {
+        setExecutionState({
+          verdict: 'PENDING_EVALUATION',
+          stdout: '',
+          stderr: '',
+          compileOutput: '',
+          testCaseResults: [],
+          message: data.error || 'Execution worker unavailable. Your code is preserved and marked Pending Evaluation.'
+        });
         return;
       }
 
-      if (resp.ok && data.success) {
-        (data.results || []).forEach((r: any, idx: number) => {
-          if (r.passed) {
-            logs.push(`✓ Visible Test ${idx + 1}: Passed (${data.runtimeMs || 0}ms)`);
-          } else {
-            logs.push(`✗ Visible Test ${idx + 1}: Failed${r.error ? ` — ${r.error}` : ` (expected "${r.expected}", got "${r.actual}")`}`);
-          }
-        });
-        if (data.error) logs.push(`! Runtime Notice: ${data.error}`);
-        logs.push(`--------------------------------------------------`);
-        logs.push(`Result: ${data.passed}/${data.total} visible test cases passed.`);
-        setTestResults({ passed: data.passed, total: data.total, logs });
-      } else {
-        logs.push(`✗ Sandbox Error: ${data.error || 'Execution failed'}`);
-        setTestResults({ passed: 0, total: testCases.length, logs });
+      setExecutionState({
+        verdict: data.verdict || (data.success ? 'ACCEPTED' : 'RUNTIME_ERROR'),
+        stdout: data.stdout || '',
+        stderr: data.stderr || '',
+        compileOutput: data.compileOutput || '',
+        exitCode: data.exitCode,
+        runtimeMs: data.runtimeMs,
+        memoryKb: data.memoryKb,
+        testCaseResults: data.results || data.testCaseResults || [],
+        message: data.error
+      });
+
+      if (mode === 'SUBMIT' && data.submission) {
+        setCodingSubmissions(prev => ({
+          ...prev,
+          [currentQuestion.id]: [data.submission, ...(prev[currentQuestion.id] || [])]
+        }));
       }
     } catch (err: any) {
-      logs.push(`✗ Sandbox Error: ${err?.message || 'Execution failed'}`);
-      setTestResults({ passed: 0, total: testCases.length, logs });
+      if (err?.name === 'AbortError') {
+        setExecutionState(prev => ({ ...prev, message: 'Execution cancelled by candidate.' }));
+      } else {
+        setExecutionState({
+          verdict: 'INFRASTRUCTURE_UNAVAILABLE',
+          stdout: '',
+          stderr: err?.message || 'Execution failed',
+          compileOutput: '',
+          testCaseResults: [],
+          message: 'Network or execution service error. Your code draft remains saved.'
+        });
+      }
     } finally {
       setIsRunningTests(false);
+      setIsSubmittingCode(false);
     }
+  };
+
+  const handleRunCode = () => executeCodeRequest('RUN_VISIBLE');
+  const handleRunCustomInput = () => executeCodeRequest('CUSTOM_STDIN');
+  const handleSubmitCodeQuestion = () => executeCodeRequest('SUBMIT');
+  const handleCancelCodeExecution = () => {
+    codeAbortRef.current?.abort();
+    setIsRunningTests(false);
+    setIsSubmittingCode(false);
+  };
+  const handleClearConsole = () => {
+    setExecutionState({ stdout: '', stderr: '', compileOutput: '', testCaseResults: [] });
   };
 
   // Final Assessment Submission Flow (Phase 11: Real Deterministic Evaluation)
@@ -737,18 +801,37 @@ export const ExamInterface: React.FC = () => {
 
               {/* Work Area: CODING vs MCQ */}
               {currentQuestion.type === 'CODING' ? (
-                <div className="space-y-4 pt-2">
-                  <div className="h-[480px] rounded-xl overflow-hidden border border-slate-300 shadow-xs">
-                    <CodeEditor
-                      initialCode={codeValue}
-                      language={activeLanguage}
-                      onChange={handleCodeChange}
-                      onRun={handleRunCode}
-                      onLanguageChange={setActiveLanguage}
-                      isRunning={isRunningTests}
-                      testResults={testResults}
-                    />
-                  </div>
+                <div className="pt-2">
+                  <CodingWorkspace
+                    question={currentQuestion}
+                    code={codeValue}
+                    language={activeLanguage}
+                    availableRuntimes={availableRuntimes}
+                    sandboxEnabled={sandboxEnabled}
+                    customInput={customInput}
+                    onCustomInputChange={setCustomInput}
+                    onCodeChange={handleCodeChange}
+                    onLanguageChange={setActiveLanguage}
+                    onRunCode={handleRunCode}
+                    onRunCustomInput={handleRunCustomInput}
+                    onSubmitCode={handleSubmitCodeQuestion}
+                    onCancelExecution={handleCancelCodeExecution}
+                    onClearConsole={handleClearConsole}
+                    onPasteDetected={(chars) => {
+                      if (chars >= 80) {
+                        handleSecurityIncident({
+                          type: 'SUSPICIOUS_ACTIVITY',
+                          severity: 'MEDIUM',
+                          message: `Large paste detected in code editor (${chars} chars)`
+                        });
+                      }
+                    }}
+                    isRunning={isRunningTests}
+                    isSubmitting={isSubmittingCode}
+                    executionState={executionState}
+                    submissions={codingSubmissions[currentQuestion.id] || []}
+                    saveStatus={saveStatus}
+                  />
                 </div>
               ) : (
                 <div className="space-y-3 pt-2">

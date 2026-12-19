@@ -441,6 +441,27 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
+    // Protected hidden coding test cases (Admin/HR org-scoped only; never readable by candidates)
+    match /question_test_cases/{questionId} {
+      allow read, write: if isSuperAdmin() ||
+        (resource != null && isOrgStaff(resource.data.organizationId)) ||
+        (request.resource != null && isOrgStaff(request.resource.data.organizationId));
+    }
+
+    // Online Judge coding submissions (Tenant staff or owning candidate read; backend writes)
+    match /coding_submissions/{subId} {
+      allow read: if isSuperAdmin() ||
+        isOrgStaff(resource.data.organizationId) ||
+        (isAuthenticated() && resource.data.candidateUid == request.auth.uid);
+      allow write: if false;
+    }
+
+    // Execution audit logs (Super Admin & org staff read; backend writes)
+    match /execution_audit_logs/{logId} {
+      allow read: if isSuperAdmin() || isOrgStaff(resource.data.organizationId);
+      allow write: if false;
+    }
+
     // Default-deny fallback: reject all unmatched collections/documents
     match /{document=**} {
       allow read, write: if false;

@@ -6,7 +6,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { rateLimit } from 'express-rate-limit';
 import nodemailer from 'nodemailer';
-import { executeInIsolatedSandbox, isSandboxEnabled } from './sandboxClient.js';
+import { executeInIsolatedSandbox, isSandboxEnabled, fetchSandboxRuntimes } from './sandboxClient.js';
 
 const app = express();
 // Render's managed ingress is the trusted reverse proxy; never trust arbitrary forwarded chains.
@@ -1841,23 +1841,51 @@ app.post('/api/exam/attempt/start', requireAuth, async (req, res) => {
 });
 
 /**
- * Isolated coding test runner for visible test cases only (disabled unless CODE_SANDBOX_URL is configured)
+ * Verified language runtime capabilities from the external execution worker
+ */
+app.get('/api/exam/code/runtimes', async (_req, res) => {
+    const info = await fetchSandboxRuntimes();
+    res.json(info);
+});
+
+/**
+ * Isolated coding test runner for visible or custom test cases only (disabled unless CODE_SANDBOX_URL is configured)
  */
 app.post('/api/exam/code/run', requireAuth, async (req, res) => {
     try {
-        const { examId, questionId, code, language = 'javascript', visibleTestCases } = req.body || {};
+        const {
+            examId,
+            questionId,
+            code,
+            language = 'javascript',
+            visibleTestCases,
+            customInput,
+            mode = 'RUN_VISIBLE'
+        } = req.body || {};
+
         if (!code || typeof code !== 'string') {
             return res.status(400).json({ success: false, error: 'Source code is required.' });
         }
 
-        let casesToRun = Array.isArray(visibleTestCases) ? visibleTestCases.filter(tc => !tc.isHidden) : [];
+        let ioMode = 'STDIN_STDOUT';
+        let evaluationMode = 'WHITESPACE_INSENSITIVE';
+        let floatTolerance = 1e-6;
+        let timeoutMs = 2000;
+        let casesToRun = Array.isArray(visibleTestCases) ? visibleTestCases.filter(tc => !tc.isHidden && !tc.hidden) : [];
+
         if (examId && questionId) {
             const examSnap = await adminDb.collection('exams').doc(examId).get().catch(() => null);
             if (examSnap && examSnap.exists) {
                 const allQuestions = (examSnap.data().rounds || []).flatMap(r => r.questions || []);
                 const q = allQuestions.find(item => item.id === questionId);
-                if (q && Array.isArray(q.testCases)) {
-                    casesToRun = q.testCases.filter(tc => !tc.isHidden);
+                if (q) {
+                    ioMode = q.ioMode || ioMode;
+                    evaluationMode = q.evaluationMode || evaluationMode;
+                    floatTolerance = Number(q.floatTolerance || 1e-6);
+                    timeoutMs = Math.min(4000, Math.max(500, Number(q.timeLimitSeconds || 2) * 1000));
+                    if (Array.isArray(q.testCases)) {
+                        casesToRun = q.testCases.filter(tc => !tc.isHidden && !tc.hidden);
+                    }
                 }
             }
         }
@@ -1865,23 +1893,34 @@ app.post('/api/exam/code/run', requireAuth, async (req, res) => {
         const execResult = await executeInIsolatedSandbox({
             code,
             language,
-            testCases: casesToRun,
-            timeoutMs: 2000
+            testCases: mode === 'CUSTOM_STDIN' ? [] : casesToRun,
+            customInput: mode === 'CUSTOM_STDIN' ? String(customInput ?? '') : undefined,
+            ioMode,
+            evaluationMode,
+            floatTolerance,
+            timeoutMs
         });
 
         if (execResult.disabled) {
             return res.status(503).json({
                 success: false,
                 code: 'SANDBOX_DISABLED',
+                verdict: 'PENDING_EVALUATION',
                 error: execResult.error
             });
         }
 
         res.json({
             success: execResult.success,
+            verdict: execResult.verdict,
+            stdout: execResult.stdout,
+            stderr: execResult.stderr,
+            compileOutput: execResult.compileOutput,
+            exitCode: execResult.exitCode,
             passed: execResult.passed || 0,
             total: execResult.total || casesToRun.length,
             runtimeMs: execResult.runtimeMs || 0,
+            memoryKb: execResult.memoryKb || 0,
             error: execResult.error,
             results: execResult.results || []
         });
@@ -1889,6 +1928,183 @@ app.post('/api/exam/code/run', requireAuth, async (req, res) => {
         if (e?.message === 'SANDBOX_QUEUE_FULL') {
             return res.status(429).json({ success: false, error: 'Code execution queue is full. Please retry shortly.' });
         }
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+/**
+ * Online Judge: Server-authoritative coding submission against ALL visible + hidden test cases
+ */
+app.post('/api/exam/code/submit', requireAuth, async (req, res) => {
+    try {
+        const { attemptId, examId, questionId, code, language = 'javascript' } = req.body || {};
+        if (!questionId || !code || typeof code !== 'string') {
+            return res.status(400).json({ success: false, error: 'questionId and source code are required.' });
+        }
+
+        let organizationId = req.user.organizationId || 'org_unknown';
+        let ioMode = 'STDIN_STDOUT';
+        let evaluationMode = 'WHITESPACE_INSENSITIVE';
+        let floatTolerance = 1e-6;
+        let timeoutMs = 2000;
+        let maxMarks = 10;
+        let allCases = [];
+
+        if (examId) {
+            const examSnap = await adminDb.collection('exams').doc(examId).get().catch(() => null);
+            if (examSnap && examSnap.exists) {
+                const examData = examSnap.data();
+                organizationId = examData.organizationId || organizationId;
+                const allQuestions = (examData.rounds || []).flatMap(r => r.questions || []);
+                const q = allQuestions.find(item => item.id === questionId);
+                if (q) {
+                    ioMode = q.ioMode || ioMode;
+                    evaluationMode = q.evaluationMode || evaluationMode;
+                    floatTolerance = Number(q.floatTolerance || 1e-6);
+                    timeoutMs = Math.min(4000, Math.max(500, Number(q.timeLimitSeconds || 2) * 1000));
+                    maxMarks = Number(q.points || 10);
+                    allCases = Array.isArray(q.testCases) ? q.testCases : [];
+                }
+            }
+        }
+
+        const protectedTcSnap = await adminDb.collection('question_test_cases').doc(questionId).get().catch(() => null);
+        if (protectedTcSnap && protectedTcSnap.exists && Array.isArray(protectedTcSnap.data()?.testCases)) {
+            allCases = protectedTcSnap.data().testCases;
+        }
+
+        const execResult = await executeInIsolatedSandbox({
+            code,
+            language,
+            testCases: allCases,
+            ioMode,
+            evaluationMode,
+            floatTolerance,
+            timeoutMs
+        });
+
+        const totalWeight = allCases.reduce((acc, tc) => acc + Number(tc.weight || 1), 0) || 1;
+        let earnedWeight = 0;
+        (execResult.results || []).forEach((r, idx) => {
+            if (r.passed) earnedWeight += Number(allCases[idx]?.weight || 1);
+        });
+
+        const isPending = Boolean(execResult.disabled || execResult.verdict === 'PENDING_EVALUATION' || execResult.verdict === 'INFRASTRUCTURE_UNAVAILABLE');
+        const earnedMarks = isPending ? 0 : Math.round((maxMarks * earnedWeight) / totalWeight);
+
+        const subId = `csub_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const submissionRecord = {
+            id: subId,
+            attemptId: attemptId || null,
+            examId: examId || null,
+            questionId,
+            candidateUid: req.user.uid,
+            organizationId,
+            language,
+            code,
+            verdict: isPending ? 'PENDING_EVALUATION' : execResult.verdict,
+            passedCount: execResult.passed || 0,
+            totalCount: execResult.total || allCases.length,
+            earnedMarks,
+            maxMarks,
+            runtimeMs: execResult.runtimeMs || 0,
+            memoryKb: execResult.memoryKb || 0,
+            exitCode: execResult.exitCode ?? null,
+            compileOutput: execResult.compileOutput || '',
+            stdout: execResult.stdout || '',
+            stderr: execResult.stderr || '',
+            testCaseResults: execResult.results || [],
+            submittedAt: new Date().toISOString()
+        };
+
+        await adminDb.collection('coding_submissions').doc(subId).set(submissionRecord);
+        await adminDb.collection('execution_audit_logs').add({
+            submissionId: subId,
+            candidateUid: req.user.uid,
+            organizationId,
+            questionId,
+            language,
+            verdict: submissionRecord.verdict,
+            runtimeMs: submissionRecord.runtimeMs,
+            timestamp: submissionRecord.submittedAt
+        });
+
+        if (execResult.disabled) {
+            return res.status(503).json({
+                success: false,
+                code: 'SANDBOX_DISABLED',
+                verdict: 'PENDING_EVALUATION',
+                error: execResult.error,
+                submission: submissionRecord
+            });
+        }
+
+        res.json({
+            success: execResult.success,
+            verdict: submissionRecord.verdict,
+            stdout: submissionRecord.stdout,
+            stderr: submissionRecord.stderr,
+            compileOutput: submissionRecord.compileOutput,
+            exitCode: submissionRecord.exitCode,
+            runtimeMs: submissionRecord.runtimeMs,
+            memoryKb: submissionRecord.memoryKb,
+            results: submissionRecord.testCaseResults,
+            submission: submissionRecord
+        });
+    } catch (e) {
+        if (e?.message === 'SANDBOX_QUEUE_FULL') {
+            return res.status(429).json({ success: false, error: 'Code execution queue is full. Please retry shortly.' });
+        }
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+/**
+ * Authorized HR / Evaluator Re-evaluation of a coding submission
+ */
+app.post('/api/exam/code/reevaluate', requireAuth, async (req, res) => {
+    try {
+        const allowedRoles = ['ORG_ADMIN', 'COMPANY_HR', 'HR_MANAGER', 'COLLEGE_ADMIN', 'FACULTY', 'TRAINER', 'EVALUATOR', 'RECRUITER', 'ADMIN', 'company', 'admin'];
+        if (!allowedRoles.includes(req.user.role) && !isSuperAdminRole(req.user.role)) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Evaluator or HR role required.' });
+        }
+        const { submissionId, manualMarks, evaluatorComment, decision } = req.body || {};
+        if (!submissionId) {
+            return res.status(400).json({ success: false, error: 'submissionId is required.' });
+        }
+
+        const subRef = adminDb.collection('coding_submissions').doc(submissionId);
+        const subSnap = await subRef.get();
+        if (!subSnap.exists) {
+            return res.status(404).json({ success: false, error: 'Submission not found.' });
+        }
+        const subData = subSnap.data();
+        if (!isSuperAdminRole(req.user.role) && subData.organizationId !== req.user.organizationId) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Cross-tenant re-evaluation denied.' });
+        }
+
+        const updates = {
+            reviewedBy: req.user.email,
+            reviewedAt: new Date().toISOString(),
+            evaluatorComment: String(evaluatorComment || ''),
+            decision: decision || subData.decision || 'REVIEWED'
+        };
+        if (manualMarks !== undefined && Number.isFinite(Number(manualMarks))) {
+            updates.earnedMarks = Math.max(0, Math.min(Number(subData.maxMarks || 100), Number(manualMarks)));
+        }
+
+        await subRef.set(updates, { merge: true });
+        await adminDb.collection('audit_logs').add({
+            actor: req.user.email,
+            action: 'Coding Submission Manual Review',
+            details: `Submission ${submissionId} updated (marks=${updates.earnedMarks ?? subData.earnedMarks}, decision=${updates.decision})`,
+            organizationId: subData.organizationId,
+            severity: 'Info',
+            timestamp: updates.reviewedAt
+        });
+
+        res.json({ success: true, submissionId, updates });
+    } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });

@@ -108,14 +108,76 @@ export enum QuestionCategory {
 export enum QuestionDifficulty {
   EASY = 'Easy',
   MEDIUM = 'Medium',
-  HARD = 'Hard'
+  HARD = 'Hard',
+  EXPERT = 'Expert'
 }
 
 export interface TestCase {
+  id?: string;
   input: string;
   output: string;
   hidden?: boolean;
+  isHidden?: boolean;
   explanation?: string;
+  weight?: number;
+  group?: string;
+}
+
+export interface CodingExample {
+  input: string;
+  output: string;
+  explanation?: string;
+}
+
+export type CodingEvaluationMode = 'EXACT' | 'WHITESPACE_INSENSITIVE' | 'FLOAT_TOLERANCE' | 'CUSTOM_CHECKER';
+export type CodingIoMode = 'STDIN_STDOUT' | 'FUNCTION';
+export type CodingExecutionVerdict =
+  | 'ACCEPTED'
+  | 'WRONG_ANSWER'
+  | 'COMPILATION_ERROR'
+  | 'RUNTIME_ERROR'
+  | 'TIME_LIMIT_EXCEEDED'
+  | 'MEMORY_LIMIT_EXCEEDED'
+  | 'OUTPUT_LIMIT_EXCEEDED'
+  | 'PENDING_EVALUATION'
+  | 'INFRASTRUCTURE_UNAVAILABLE';
+
+export interface CodingTestCaseResult {
+  testCaseIndex: number;
+  passed: boolean;
+  isHidden: boolean;
+  verdict: CodingExecutionVerdict;
+  runtimeMs?: number;
+  memoryKb?: number;
+  weight?: number;
+  earnedMarks?: number;
+  actual?: any;
+  expected?: any;
+  error?: string;
+}
+
+export interface CodingSubmissionRecord {
+  id: string;
+  attemptId?: string;
+  examId?: string;
+  questionId: string;
+  candidateUid: string;
+  organizationId: string;
+  language: string;
+  code: string;
+  verdict: CodingExecutionVerdict;
+  passedCount: number;
+  totalCount: number;
+  earnedMarks: number;
+  maxMarks: number;
+  runtimeMs: number;
+  memoryKb: number;
+  exitCode?: number | null;
+  compileOutput?: string;
+  stdout?: string;
+  stderr?: string;
+  testCaseResults?: CodingTestCaseResult[];
+  submittedAt: string;
 }
 
 export interface Question {
@@ -137,15 +199,29 @@ export interface Question {
   explanation?: string;
 
   // Coding specific
+  title?: string;
+  subtopic?: string;
   codeTemplate?: string;
   starterCode?: string;
+  starterCodeMap?: Record<string, string>;
+  supportedLanguages?: string[];
   language?: string; // javascript, python, java, cpp, sql
+  inputFormat?: string;
+  outputFormat?: string;
   constraints?: string;
+  examples?: CodingExample[];
   sampleInput?: string;
   sampleOutput?: string;
   testCases?: TestCase[];
   timeLimitSeconds?: number;
   memoryLimitMB?: number;
+  maxSubmissions?: number;
+  evaluationMode?: CodingEvaluationMode;
+  floatTolerance?: number;
+  ioMode?: CodingIoMode;
+  referenceSolution?: Record<string, string>;
+  editorial?: string;
+  version?: number;
 
   // Subjective / Scenario specific
   rubric?: string;
