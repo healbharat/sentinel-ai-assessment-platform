@@ -2150,7 +2150,7 @@ app.post('/api/exam/review/decide', requireAuth, requireRole(...STAFF_ROLES), as
 export { generateStructuredCurriculumQuestions, callGeminiApi, executeInIsolatedSandbox };
 
 // Only listen if run directly
-if (process.argv[1] && process.argv[1].endsWith('server/index.js')) {
+if (process.argv[1] && (process.argv[1].endsWith('server/index.js') || process.argv[1].endsWith('server\\index.js'))) {
     app.listen(PORT, () => {
         console.log(`[Sentinel AI] Backend assessment server running on http://localhost:${PORT}`);
     });

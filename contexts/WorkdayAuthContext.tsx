@@ -19,8 +19,10 @@ export const WorkdayAuthProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const [isLoading, setIsLoading] = useState(true);
 
     const refreshProfile = async () => {
-        if (user) {
-            const p = await getUserProfile(user.uid);
+        const current = auth.currentUser || user;
+        if (current) {
+            setUser(current);
+            const p = await getUserProfile(current.uid);
             setProfile(p);
         }
     };

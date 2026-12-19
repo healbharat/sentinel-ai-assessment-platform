@@ -119,8 +119,9 @@ export async function executeInIsolatedSandbox({ code, language = 'javascript', 
         });
 
         return {
-            success: true,
+            success: data.success !== false,
             disabled: false,
+            error: data.error,
             passed: Number(data.passed) || 0,
             total: Number(data.total) || testCases.length,
             runtimeMs: Number(data.runtimeMs) || 0,

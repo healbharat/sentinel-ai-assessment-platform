@@ -41,8 +41,8 @@ service cloud.firestore {
     function isStaffRole() {
       return currentRole() in [
         'SUPER_ADMIN', 'PLATFORM_OWNER', 'SECURITY_ADMIN',
-        'ORG_ADMIN', 'COMPANY_HR', 'COLLEGE_ADMIN', 'TRAINER',
-        'EVALUATOR', 'PROCTOR', 'RECRUITER', 'ADMIN', 'company', 'admin'
+        'ORG_ADMIN', 'COMPANY_HR', 'HR_MANAGER', 'COLLEGE_ADMIN', 'FACULTY',
+        'TRAINER', 'EVALUATOR', 'PROCTOR', 'RECRUITER', 'ADMIN', 'company', 'admin'
       ];
     }
 

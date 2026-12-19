@@ -1,7 +1,8 @@
 import { initializeApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
-import { getAuth } from "firebase/auth";
-import { getStorage } from "firebase/storage";
+import { getFirestore, initializeFirestore, connectFirestoreEmulator } from "firebase/firestore";
+import { getAuth, connectAuthEmulator } from "firebase/auth";
+import { getStorage, connectStorageEmulator } from "firebase/storage";
+import { getAnalytics } from "firebase/analytics";
 
 const firebaseConfig = {
     apiKey: "AIzaSyBPolCTkoINfyK2c8pdNDZ1OxP99gnz5Q0",
@@ -14,10 +15,21 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app);
+const useEmulator = (import.meta as any).env?.VITE_USE_FIREBASE_EMULATOR === 'true';
+
+export const db = useEmulator
+    ? initializeFirestore(app, { experimentalForceLongPolling: true })
+    : getFirestore(app);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
-// Analytics is optional for the core functionality but good to have initialized
-import { getAnalytics } from "firebase/analytics";
-export const analytics = typeof window !== 'undefined' ? getAnalytics(app) : null;
+if (useEmulator) {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(db, '127.0.0.1', 8088);
+    connectStorageEmulator(storage, '127.0.0.1', 9199);
+}
+
+// Analytics is optional for the core functionality and disabled in emulator mode
+export const analytics = (typeof window !== 'undefined' && !useEmulator)
+    ? getAnalytics(app)
+    : null;

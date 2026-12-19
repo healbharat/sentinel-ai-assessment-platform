@@ -1,0 +1,17 @@
+{
+  "hosting": {
+    "site": "assessment-platform-2bfc2",
+    "public": "public",
+    "ignore": [
+      "firebase.json",
+      "firebase.maintenance.json",
+      "**/.*"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/maintenance.html"
+      }
+    ]
+  }
+}
