@@ -1,5 +1,20 @@
-import React, { useRef, useState } from 'react';
-import Editor, { OnMount } from '@monaco-editor/react';
+import React, { useEffect, useRef, useState } from 'react';
+import Editor, { OnMount, loader } from '@monaco-editor/react';
+import * as monaco from 'monaco-editor';
+import editorWorker from '../node_modules/monaco-editor/esm/vs/editor/editor.worker.js?worker';
+import tsWorker from '../node_modules/monaco-editor/esm/vs/language/typescript/ts.worker.js?worker';
+import jsonWorker from '../node_modules/monaco-editor/esm/vs/language/json/json.worker.js?worker';
+
+if (typeof self !== 'undefined' && !(self as any).MonacoEnvironment) {
+    (self as any).MonacoEnvironment = {
+        getWorker(_: any, label: string) {
+            if (label === 'typescript' || label === 'javascript') return new tsWorker();
+            if (label === 'json') return new jsonWorker();
+            return new editorWorker();
+        }
+    };
+}
+loader.config({ monaco });
 import {
     Play,
     RotateCcw,
@@ -31,6 +46,7 @@ interface CodeEditorProps {
     allowCopyPaste?: boolean;
     isFullscreen?: boolean;
     onToggleFullscreen?: () => void;
+    compileDiagnostics?: string;
 }
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({
@@ -49,7 +65,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     starterCode,
     allowCopyPaste = true,
     isFullscreen = false,
-    onToggleFullscreen
+    onToggleFullscreen,
+    compileDiagnostics
 }) => {
     const editorRef = useRef<any>(null);
     const [theme, setTheme] = useState<'vs-dark' | 'vs-light'>('vs-dark');
@@ -63,6 +80,38 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     const verifiedRuntimes = registry.filter(r => r.available);
     const displayRuntimes = verifiedRuntimes.length > 0 ? verifiedRuntimes : registry.filter(r => r.id === language);
     const activeSpec = registry.find(r => r.id === language) || registry[0];
+
+    // Parse compiler/syntax error line numbers into Monaco model markers
+    useEffect(() => {
+        const editor = editorRef.current;
+        if (!editor) return;
+        const model = editor.getModel();
+        if (!model) return;
+
+        if (!compileDiagnostics) {
+            monaco.editor.setModelMarkers(model, 'sentinel-compiler', []);
+            return;
+        }
+
+        const markers: monaco.editor.IMarkerData[] = [];
+        const lines = compileDiagnostics.split(/\r?\n/);
+        for (const l of lines) {
+            const match = l.match(/(?:line\s+|:)(\d+)(?::(\d+))?/i);
+            if (match) {
+                const lineNum = Math.max(1, Math.min(model.getLineCount(), Number(match[1])));
+                const col = match[2] ? Math.max(1, Number(match[2])) : 1;
+                markers.push({
+                    severity: monaco.MarkerSeverity.Error,
+                    startLineNumber: lineNum,
+                    startColumn: col,
+                    endLineNumber: lineNum,
+                    endColumn: model.getLineMaxColumn(lineNum),
+                    message: l.trim()
+                });
+            }
+        }
+        monaco.editor.setModelMarkers(model, 'sentinel-compiler', markers);
+    }, [compileDiagnostics]);
 
     const handleMount: OnMount = (editor, monaco) => {
         editorRef.current = editor;

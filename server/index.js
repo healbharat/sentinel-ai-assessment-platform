@@ -7,6 +7,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { rateLimit } from 'express-rate-limit';
 import nodemailer from 'nodemailer';
 import { executeInIsolatedSandbox, isSandboxEnabled, fetchSandboxRuntimes } from './sandboxClient.js';
+import { enqueueExecutionJob, getExecutionJob, cancelExecutionJob, getQueueStats } from './executionQueue.js';
 
 const app = express();
 // Render's managed ingress is the trusted reverse proxy; never trust arbitrary forwarded chains.
@@ -1848,6 +1849,65 @@ app.get('/api/exam/code/runtimes', async (_req, res) => {
     res.json(info);
 });
 
+app.get('/api/exam/code/queue-stats', requireAuth, (req, res) => {
+    res.json({ success: true, ...getQueueStats() });
+});
+
+app.get('/api/exam/code/jobs/:jobId', requireAuth, (req, res) => {
+    const job = getExecutionJob(req.params.jobId, req.user.uid, isSuperAdminRole(req.user.role));
+    if (!job) return res.status(404).json({ success: false, error: 'Execution job not found.' });
+    res.json({ success: true, job });
+});
+
+app.post('/api/exam/code/jobs/:jobId/cancel', requireAuth, (req, res) => {
+    const ok = cancelExecutionJob(req.params.jobId, req.user.uid, isSuperAdminRole(req.user.role));
+    if (!ok) return res.status(404).json({ success: false, error: 'Execution job not found or unauthorized.' });
+    res.json({ success: true, jobId: req.params.jobId, status: 'CANCELLED' });
+});
+
+/**
+ * Recover PENDING_EVALUATION coding submissions once sandbox worker comes online
+ */
+app.post('/api/exam/code/recover-pending', requireAuth, async (req, res) => {
+    try {
+        if (!isSuperAdminRole(req.user.role) && !['ORG_ADMIN', 'COMPANY_HR', 'COLLEGE_ADMIN', 'EVALUATOR'].includes(req.user.role)) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Staff role required.' });
+        }
+        if (!isSandboxEnabled()) {
+            return res.status(503).json({ success: false, code: 'SANDBOX_DISABLED', error: 'Sandbox worker is still offline.' });
+        }
+        const snap = await adminDb.collection('coding_submissions')
+            .where('verdict', '==', 'PENDING_EVALUATION')
+            .limit(25)
+            .get();
+        let recovered = 0;
+        for (const docSnap of snap.docs) {
+            const sub = docSnap.data();
+            if (!isSuperAdminRole(req.user.role) && sub.organizationId !== req.user.organizationId) continue;
+            const tcSnap = await adminDb.collection('question_test_cases').doc(sub.questionId).get().catch(() => null);
+            const allCases = tcSnap && tcSnap.exists ? (tcSnap.data()?.testCases || []) : [];
+            const execRes = await executeInIsolatedSandbox({ code: sub.code, language: sub.language, testCases: allCases, timeoutMs: 2500 });
+            if (!execRes.disabled && execRes.verdict !== 'PENDING_EVALUATION') {
+                const totalW = allCases.reduce((a, tc) => a + Number(tc.weight || 1), 0) || 1;
+                let earnedW = 0;
+                (execRes.results || []).forEach((r, i) => { if (r.passed) earnedW += Number(allCases[i]?.weight || 1); });
+                await docSnap.ref.set({
+                    verdict: execRes.verdict,
+                    passedCount: execRes.passed || 0,
+                    totalCount: execRes.total || allCases.length,
+                    earnedMarks: Math.round((Number(sub.maxMarks || 10) * earnedW) / totalW),
+                    testCaseResults: execRes.results || [],
+                    recoveredAt: new Date().toISOString()
+                }, { merge: true });
+                recovered++;
+            }
+        }
+        res.json({ success: true, recovered });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 /**
  * Isolated coding test runner for visible or custom test cases only (disabled unless CODE_SANDBOX_URL is configured)
  */
@@ -1942,12 +2002,29 @@ app.post('/api/exam/code/submit', requireAuth, async (req, res) => {
             return res.status(400).json({ success: false, error: 'questionId and source code are required.' });
         }
 
+        // Server-authoritative deadline, allowed languages, and submission limit checks
+        if (attemptId) {
+            const attSnap = await adminDb.collection('exam_attempts').doc(attemptId).get().catch(() => null);
+            if (attSnap && attSnap.exists) {
+                const att = attSnap.data();
+                if (att.candidateId && att.candidateId !== req.user.uid && !isSuperAdminRole(req.user.role)) {
+                    return res.status(403).json({ success: false, error: 'Forbidden: Attempt ownership mismatch.' });
+                }
+                const deadlineMs = att.deadlineAt?.toMillis ? att.deadlineAt.toMillis() : (att.deadlineAt ? new Date(att.deadlineAt).getTime() : 0);
+                if (deadlineMs > 0 && Date.now() > deadlineMs + 15000) {
+                    return res.status(403).json({ success: false, error: 'Exam deadline expired. Coding submissions locked.' });
+                }
+            }
+        }
+
         let organizationId = req.user.organizationId || 'org_unknown';
         let ioMode = 'STDIN_STDOUT';
         let evaluationMode = 'WHITESPACE_INSENSITIVE';
         let floatTolerance = 1e-6;
         let timeoutMs = 2000;
         let maxMarks = 10;
+        let maxSubmissions = 50;
+        let allowedLanguages = null;
         let allCases = [];
 
         if (examId) {
@@ -1963,9 +2040,25 @@ app.post('/api/exam/code/submit', requireAuth, async (req, res) => {
                     floatTolerance = Number(q.floatTolerance || 1e-6);
                     timeoutMs = Math.min(4000, Math.max(500, Number(q.timeLimitSeconds || 2) * 1000));
                     maxMarks = Number(q.points || 10);
+                    maxSubmissions = Number(q.maxSubmissions || 50);
+                    if (Array.isArray(q.supportedLanguages) && q.supportedLanguages.length > 0) {
+                        allowedLanguages = q.supportedLanguages.map(l => String(l).toLowerCase());
+                    }
                     allCases = Array.isArray(q.testCases) ? q.testCases : [];
                 }
             }
+        }
+
+        if (allowedLanguages && !allowedLanguages.includes(String(language).toLowerCase())) {
+            return res.status(400).json({ success: false, error: `Language '${language}' is not permitted for this question.` });
+        }
+
+        const priorCountSnap = await adminDb.collection('coding_submissions')
+            .where('candidateUid', '==', req.user.uid)
+            .where('questionId', '==', questionId)
+            .count().get().catch(() => null);
+        if (priorCountSnap && priorCountSnap.data().count >= maxSubmissions) {
+            return res.status(429).json({ success: false, error: `Maximum submission limit (${maxSubmissions}) reached for this question.` });
         }
 
         const protectedTcSnap = await adminDb.collection('question_test_cases').doc(questionId).get().catch(() => null);
@@ -1973,15 +2066,22 @@ app.post('/api/exam/code/submit', requireAuth, async (req, res) => {
             allCases = protectedTcSnap.data().testCases;
         }
 
-        const execResult = await executeInIsolatedSandbox({
-            code,
-            language,
-            testCases: allCases,
-            ioMode,
-            evaluationMode,
-            floatTolerance,
-            timeoutMs
+        const dedupKey = crypto.createHash('sha256').update(`${req.user.uid}:${questionId}:${language}:${code}`).digest('hex');
+        const { jobId, promise: queuedPromise } = enqueueExecutionJob({
+            candidateUid: req.user.uid,
+            organizationId,
+            dedupKey,
+            executor: () => executeInIsolatedSandbox({
+                code,
+                language,
+                testCases: allCases,
+                ioMode,
+                evaluationMode,
+                floatTolerance,
+                timeoutMs
+            })
         });
+        const execResult = await queuedPromise;
 
         const totalWeight = allCases.reduce((acc, tc) => acc + Number(tc.weight || 1), 0) || 1;
         let earnedWeight = 0;

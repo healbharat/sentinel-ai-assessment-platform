@@ -149,13 +149,13 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                 </div>
             </div>
 
-            {/* Split Workspace */}
-            <div className="flex-1 flex min-h-0 overflow-hidden">
+            {/* Split Workspace (stacks cleanly on mobile/tablet, side-by-side on desktop) */}
+            <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
                 {/* Left Pane: Problem Statement */}
                 {!problemCollapsed && (
                     <aside
-                        style={{ width: `${leftPanePct}%` }}
-                        className="border-r border-slate-200 overflow-y-auto p-4 space-y-4 bg-white text-xs shrink-0"
+                        style={{ ['--pane-w' as any]: `${leftPanePct}%` }}
+                        className="w-full lg:w-[var(--pane-w)] max-h-56 lg:max-h-none border-b lg:border-b-0 lg:border-r border-slate-200 overflow-y-auto p-4 space-y-4 bg-white text-xs shrink-0"
                     >
                         <div className="flex flex-wrap items-center gap-2">
                             {question.difficulty && (
@@ -240,6 +240,7 @@ export const CodingWorkspace: React.FC<CodingWorkspaceProps> = ({
                             allowCopyPaste={allowCopyPaste}
                             isFullscreen={isFullscreenIde}
                             onToggleFullscreen={() => setIsFullscreenIde(f => !f)}
+                            compileDiagnostics={executionState.compileOutput || executionState.stderr}
                         />
                     </div>
 
