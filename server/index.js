@@ -1324,6 +1324,7 @@ app.post('/api/email/send', requireAuth, requireRole(...STAFF_ROLES), async (req
  * Super Admin Dedicated Authentication (Firebase ID Token + Server TOTP MFA)
  */
 const pendingMfaChallenges = new Map();
+const usedTotpReplayCache = new Map(); // Prevents TOTP code replay within 90s window
 
 app.post('/api/admin/login', adminAuthLimiter, requireAuth, async (req, res) => {
     try {
@@ -1394,9 +1395,15 @@ app.post('/api/admin/verify-mfa', adminAuthLimiter, requireAuth, async (req, res
 
         const mfaSnap = await adminDb.collection('admin_mfa_secrets').doc(req.user.uid).get();
         const secretBase32 = mfaSnap.exists ? mfaSnap.data()?.totpSecret : null;
+        const replayKey = `${req.user.uid}:${String(code || '').trim()}`;
+        const lastUsed = usedTotpReplayCache.get(replayKey);
+        if (lastUsed && Date.now() - lastUsed < 90 * 1000) {
+            return res.status(401).json({ success: false, error: 'TOTP code already used. Wait for the next 30-second code.' });
+        }
         if (!verifyTotpCode(secretBase32, code)) {
             return res.status(401).json({ success: false, error: 'Invalid TOTP verification code.' });
         }
+        usedTotpReplayCache.set(replayKey, Date.now());
 
         pendingMfaChallenges.delete(mfaToken);
         const sessionToken = 'sat_' + crypto.randomBytes(24).toString('hex');
