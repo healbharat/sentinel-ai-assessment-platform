@@ -89,12 +89,12 @@ export const AdminMfaPage: React.FC = () => {
                     autoFocus
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="123456"
+                    placeholder="000000"
                     className="w-full py-3 text-center tracking-[0.5em] font-mono text-xl font-bold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all"
                   />
                 </div>
                 <p className="text-[11px] text-slate-400 text-center mt-2">
-                  Test TOTP codes: <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono">123456</code> or <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono">888999</code>
+                  Enter the current 6-digit code from your enrolled Authenticator app.
                 </p>
               </div>
 
