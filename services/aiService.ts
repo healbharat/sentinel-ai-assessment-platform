@@ -1,5 +1,89 @@
 import { Question, QuestionType, QuestionCategory, QuestionDifficulty, RoundType } from '../types';
 import { apiUrl } from './apiConfig';
+import { auth } from './firebase';
+
+function parseCorrectOptionIndex(raw: any, optionsLength: number): number {
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+        const idx = Math.trunc(raw);
+        return idx >= 0 && idx < optionsLength ? idx : 0;
+    }
+    if (typeof raw === 'string') {
+        const trimmed = raw.trim().toUpperCase();
+        if (/^[A-F]$/.test(trimmed)) {
+            const idx = trimmed.charCodeAt(0) - 65;
+            return idx >= 0 && idx < optionsLength ? idx : 0;
+        }
+        const num = Number(trimmed);
+        if (Number.isFinite(num) && num >= 0 && num < optionsLength) {
+            return Math.trunc(num);
+        }
+    }
+    return 0;
+}
+
+function normalizeQuestionType(rawType: any, fallback: QuestionType = QuestionType.MCQ): QuestionType {
+    const upper = String(rawType || '').trim().toUpperCase();
+    if (upper === 'CODING' || upper === 'CODE' || upper === 'PROGRAMMING') return QuestionType.CODING;
+    if (upper === 'SUBJECTIVE' || upper === 'DESCRIPTIVE') return QuestionType.SUBJECTIVE;
+    if (upper === 'SCENARIO' || upper === 'CASE_STUDY') return QuestionType.SCENARIO;
+    if (upper === 'MCQ' || upper === 'MULTIPLE_CHOICE') return QuestionType.MCQ;
+    return fallback;
+}
+
+export function normalizeGeneratedQuestion(
+    raw: any,
+    index: number,
+    ctx: { topic: string; difficulty: QuestionDifficulty; fallbackType?: QuestionType; organizationId?: string; roundId?: string; assessmentId?: string }
+): Question {
+    const qType = normalizeQuestionType(raw?.type, ctx.fallbackType || QuestionType.MCQ);
+    const uniqueSuffix = `${Date.now()}_${index + 1}_${Math.random().toString(36).slice(2, 7)}`;
+    const defaultPoints = qType === QuestionType.CODING ? 20 : (qType === QuestionType.SUBJECTIVE || qType === QuestionType.SCENARIO ? 10 : 5);
+    const parsedPoints = Number(raw?.points);
+    const points = Number.isFinite(parsedPoints) && parsedPoints > 0 ? parsedPoints : defaultPoints;
+
+    const base: Question = {
+        id: `ai_${uniqueSuffix}`,
+        text: String(raw?.text || raw?.question || raw?.prompt || `Assessment Question ${index + 1}`).trim(),
+        type: qType,
+        category: raw?.category || (qType === QuestionType.CODING ? QuestionCategory.CODING : QuestionCategory.TECHNICAL),
+        difficulty: raw?.difficulty || ctx.difficulty || QuestionDifficulty.MEDIUM,
+        topic: String(raw?.topic || ctx.topic || 'General'),
+        points,
+        negativeMarks: qType === QuestionType.MCQ ? Math.max(0, Number(raw?.negativeMarks ?? 1) || 0) : 0,
+        explanation: raw?.explanation ? String(raw.explanation) : undefined,
+        organizationId: raw?.organizationId || ctx.organizationId,
+        roundId: raw?.roundId || ctx.roundId,
+        assessmentId: raw?.assessmentId || ctx.assessmentId
+    };
+
+    if (qType === QuestionType.MCQ) {
+        const rawOpts = Array.isArray(raw?.options)
+            ? raw.options.map((o: any) => String(o ?? '').trim()).filter(Boolean)
+            : [];
+        const options = rawOpts.length >= 2
+            ? rawOpts
+            : ['Option A', 'Option B', 'Option C', 'Option D'];
+        base.options = options;
+        base.correctOptionIndex = parseCorrectOptionIndex(raw?.correctOptionIndex ?? raw?.correctAnswer, options.length);
+    } else if (qType === QuestionType.CODING) {
+        base.language = String(raw?.language || 'javascript');
+        base.starterCode = String(raw?.starterCode || '// Write your solution here\n');
+        base.constraints = raw?.constraints ? String(raw.constraints) : 'Assume valid inputs.';
+        base.testCases = Array.isArray(raw?.testCases) && raw.testCases.length > 0
+            ? raw.testCases.map((tc: any) => ({
+                input: String(tc?.input ?? ''),
+                output: String(tc?.output ?? ''),
+                hidden: Boolean(tc?.hidden ?? tc?.isHidden)
+            }))
+            : [{ input: '1', output: '1', hidden: false }];
+        base.timeLimitSeconds = Number(raw?.timeLimitSeconds) || 2;
+    } else {
+        base.rubric = raw?.rubric ? String(raw.rubric) : 'Evaluate clarity, accuracy, and depth.';
+        base.wordLimit = Number(raw?.wordLimit) || 300;
+    }
+
+    return base;
+}
 
 export interface GenerateQuestionsParams {
     topic: string;
@@ -350,12 +434,18 @@ export const generateAIQuestions = async (paramsOrPrompt: string | GenerateQuest
 
     const envKey = (typeof process !== 'undefined' && process.env ? (process.env.GEMINI_API_KEY || process.env.API_KEY) : '') || '';
     const apiKey = params.apiKey || (typeof window !== 'undefined' ? localStorage.getItem('sentinel_gemini_api_key') : null) || envKey || '';
+    const normCtx = { topic: effectiveTopic, difficulty: effectiveDiff, fallbackType: effectiveTypes[0] || QuestionType.MCQ };
 
-    // Step 1: Try proxy server `/api/assessments/generate-questions`
+    // Step 1: Try authenticated proxy server `/api/assessments/generate-questions`
     try {
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (idToken) {
+            headers['Authorization'] = `Bearer ${idToken}`;
+        }
         const response = await fetch(apiUrl('/api/assessments/generate-questions'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({
                 roundType: params.roundType || 'TECHNICAL_MCQ',
                 topic: effectiveTopic,
@@ -371,7 +461,9 @@ export const generateAIQuestions = async (paramsOrPrompt: string | GenerateQuest
         if (response.ok) {
             const data = await response.json();
             if (data.success && Array.isArray(data.questions) && data.questions.length > 0) {
-                return data.questions.slice(0, targetCount);
+                return data.questions
+                    .slice(0, targetCount)
+                    .map((q: any, idx: number) => normalizeGeneratedQuestion(q, idx, normCtx));
             }
         }
     } catch (e) {
@@ -403,11 +495,9 @@ Return a JSON array of questions conforming to:
 ]`;
             const geminiData = await callDirectGemini(prompt, apiKey);
             if (Array.isArray(geminiData) && geminiData.length > 0) {
-                return geminiData.map((q, idx) => ({
-                    ...q,
-                    id: `ai_${Date.now()}_${idx + 1}`,
-                    points: q.points || (q.type === QuestionType.CODING ? 20 : 5)
-                })).slice(0, targetCount);
+                return geminiData
+                    .slice(0, targetCount)
+                    .map((q: any, idx: number) => normalizeGeneratedQuestion(q, idx, normCtx));
             }
         } catch (geminiErr) {
             console.warn('Direct Gemini call failed, continuing with structured curriculum engine:', geminiErr);

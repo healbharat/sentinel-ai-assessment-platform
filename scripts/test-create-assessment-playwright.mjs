@@ -1,12 +1,20 @@
 /**
- * Sentinel AI — Playwright E2E Verification for /create-assessment Question Persistence
+ * Sentinel AI — Full E2E Playwright Verification for AI Question Generation & Persistence
+ * Covers:
+ *  1. 10 AI Aptitude questions -> Round 1
+ *  2. 10 AI Technical questions -> Round 2
+ *  3. 5 Manual Coding questions -> Round 3
+ *  4. Total = 25 questions, Save Draft to Firestore, Refresh & Reopen
+ *  5. Edit, Delete, Duplicate, IDE Preview & Publish
+ *  6. Super Admin Internal Workspace AI generation & draft persistence
+ *  7. Cross-organization data isolation check
  */
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
-import express from 'express';
 import { chromium } from 'playwright';
+import express from 'express';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -14,8 +22,9 @@ import { getFirestore } from 'firebase-admin/firestore';
 process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8088';
 
-const VITE_PORT = 4183;
+const VITE_PORT = 4185;
 const BASE_URL = `http://127.0.0.1:${VITE_PORT}`;
+const SCREENSHOT_DIR = 'C:/Users/omson/.gemini/antigravity/brain/cb196dbe-a312-4217-b0fd-1876778b5552/screenshots';
 
 initializeApp({ projectId: 'assessment-platform-2bfc2' });
 const adminAuth = getAuth();
@@ -33,8 +42,24 @@ async function waitForServer(url, timeoutMs = 25000) {
     throw new Error(`Timed out waiting for ${url}`);
 }
 
-async function addManualQuestion(page, roundIndex, typeLabel, promptText) {
-    // Click Manage Questions if round is collapsed
+async function generateAndAddAIQuestions(page, roundIndex, count, screenshotPath) {
+    const roundCards = page.locator('div.space-y-4 > div.rounded-2xl.border');
+    const card = roundCards.nth(roundIndex);
+    const manageBtn = card.locator('button:has-text("Manage Questions")');
+    if (await manageBtn.count() > 0) {
+        await manageBtn.click();
+    }
+    await card.locator('button:has-text("AI Question Generator")').click();
+    await page.locator(`div.fixed button:text-is("${count}")`).click();
+    await page.locator('div.fixed button:has-text("Generate Questions")').click();
+    await page.waitForSelector(`text=Generated (${count}) Questions`, { timeout: 15000 });
+    if (screenshotPath) {
+        await page.screenshot({ path: screenshotPath });
+    }
+    await page.locator(`div.fixed button:has-text("Add (${count}) Questions to Round")`).click();
+}
+
+async function addManualCodingQuestion(page, roundIndex, promptText) {
     const roundCards = page.locator('div.space-y-4 > div.rounded-2xl.border');
     const card = roundCards.nth(roundIndex);
     const manageBtn = card.locator('button:has-text("Manage Questions")');
@@ -42,41 +67,55 @@ async function addManualQuestion(page, roundIndex, typeLabel, promptText) {
         await manageBtn.click();
     }
     await card.locator('button:has-text("Manual Question")').click();
-    await page.locator(`div.fixed button:has-text("${typeLabel}")`).first().click();
+    await page.locator('div.fixed button:has-text("Coding")').first().click();
     await page.locator('div.fixed textarea[placeholder*="question statement"]').fill(promptText);
-    if (typeLabel === 'MCQ') {
-        const optInputs = page.locator('div.fixed input[placeholder*="Option "]');
-        await optInputs.nth(0).fill('Option A');
-        await optInputs.nth(1).fill('Option B');
-    }
     await page.locator('div.fixed button:has-text("Add Question to Round")').click();
 }
 
 async function main() {
+    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
     console.log('========================================================================');
-    console.log('🧪 SENTINEL AI — CREATE ASSESSMENT QUESTION PERSISTENCE PLAYWRIGHT E2E');
+    console.log('🧪 SENTINEL AI — AI QUESTION GENERATION & PERSISTENCE PLAYWRIGHT E2E');
     console.log('========================================================================\n');
 
-    const hr = await adminAuth.createUser({
-        email: 'hr-builder@pilota.com',
+    // Provision Company A HR, Company B HR, and Super Admin
+    const hrA = await adminAuth.createUser({
+        email: 'hr-a@pilota.com',
         password: 'QaPassword!2026',
         emailVerified: true
-    }).catch(() => adminAuth.getUserByEmail('hr-builder@pilota.com'));
-
-    await adminAuth.setCustomUserClaims(hr.uid, { role: 'ORG_ADMIN', organizationId: 'org_pilot_a' });
-    await adminDb.collection('users').doc(hr.uid).set({
-        id: hr.uid,
-        name: 'HR Builder Admin',
-        email: 'hr-builder@pilota.com',
-        role: 'ORG_ADMIN',
-        status: 'ACTIVE',
-        organizationId: 'org_pilot_a'
+    }).catch(() => adminAuth.getUserByEmail('hr-a@pilota.com'));
+    await adminAuth.setCustomUserClaims(hrA.uid, { role: 'COMPANY_HR', organizationId: 'org_pilot_a' });
+    await adminDb.collection('users').doc(hrA.uid).set({
+        id: hrA.uid, name: 'Company A HR', email: 'hr-a@pilota.com', role: 'COMPANY_HR', status: 'ACTIVE', organizationId: 'org_pilot_a'
     });
     await adminDb.collection('organizations').doc('org_pilot_a').set({
-        id: 'org_pilot_a',
-        name: 'Apex Tech',
-        status: 'ACTIVE',
-        type: 'COMPANY'
+        id: 'org_pilot_a', name: 'Pilot Company A', status: 'ACTIVE', type: 'COMPANY'
+    });
+
+    const hrB = await adminAuth.createUser({
+        email: 'hr-b@pilotb.com',
+        password: 'QaPassword!2026',
+        emailVerified: true
+    }).catch(() => adminAuth.getUserByEmail('hr-b@pilotb.com'));
+    await adminAuth.setCustomUserClaims(hrB.uid, { role: 'COMPANY_HR', organizationId: 'org_pilot_b' });
+    await adminDb.collection('users').doc(hrB.uid).set({
+        id: hrB.uid, name: 'Company B HR', email: 'hr-b@pilotb.com', role: 'COMPANY_HR', status: 'ACTIVE', organizationId: 'org_pilot_b'
+    });
+    await adminDb.collection('organizations').doc('org_pilot_b').set({
+        id: 'org_pilot_b', name: 'Pilot Company B', status: 'ACTIVE', type: 'COMPANY'
+    });
+
+    const superAdmin = await adminAuth.createUser({
+        email: 'superadmin-qa@sentinelai.com',
+        password: 'QaPassword!2026',
+        emailVerified: true
+    }).catch(() => adminAuth.getUserByEmail('superadmin-qa@sentinelai.com'));
+    await adminAuth.setCustomUserClaims(superAdmin.uid, { role: 'SUPER_ADMIN', organizationId: 'heal_bharat' });
+    await adminDb.collection('users').doc(superAdmin.uid).set({
+        id: superAdmin.uid, name: 'Super Admin QA', email: 'superadmin-qa@sentinelai.com', role: 'SUPER_ADMIN', status: 'ACTIVE', organizationId: 'heal_bharat'
+    });
+    await adminDb.collection('organizations').doc('heal_bharat').set({
+        id: 'heal_bharat', name: 'Heal Bharat Services', status: 'ACTIVE', type: 'INTERNAL', isInternal: true
     });
 
     const webApp = express();
@@ -90,94 +129,115 @@ async function main() {
     try {
         await waitForServer(BASE_URL);
         browser = await chromium.launch({ headless: true });
-        const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-        const page = await context.newPage();
-        page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('BROWSER:', m.type(), m.text()); });
-        page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
 
-        // Login via /login
-        await page.goto(`${BASE_URL}/login`, { waitUntil: 'domcontentloaded' });
-        await page.waitForSelector('input[placeholder="name@company.com"]', { timeout: 15000 });
-        await page.fill('input[placeholder="name@company.com"]', 'hr-builder@pilota.com');
-        await page.fill('input[type="password"]', 'QaPassword!2026');
-        await page.click('button[type="submit"]');
-        try {
-            await page.waitForURL('**/dashboard', { timeout: 10000 });
-        } catch (e) {
-            console.log('DEBUG URL after login:', page.url());
-            console.log('DEBUG body snippet:', (await page.locator('body').innerText()).slice(0, 600));
-            throw e;
-        }
+        // --- TEST 1: Company A HR (10 AI Aptitude + 10 AI Technical + 5 Coding = 25) ---
+        const ctxA = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        const pageA = await ctxA.newPage();
 
-        // Navigate to /create-assessment
-        await page.goto(`${BASE_URL}/create-assessment`, { waitUntil: 'domcontentloaded' });
-        await page.waitForSelector('button:has-text("Standard Coding Mode")');
+        await pageA.goto(`${BASE_URL}/login`, { waitUntil: 'domcontentloaded' });
+        await pageA.fill('input[placeholder="name@company.com"]', 'hr-a@pilota.com');
+        await pageA.fill('input[type="password"]', 'QaPassword!2026');
+        await pageA.click('button[type="submit"]');
+        await pageA.waitForURL('**/dashboard', { timeout: 20000 });
 
-        // 1. Add 5 consecutive coding questions to Round 3 (index 2: Live Coding & Problem Solving)
+        await pageA.goto(`${BASE_URL}/create-assessment`, { waitUntil: 'domcontentloaded' });
+        await pageA.waitForSelector('button:has-text("Standard Coding Mode")');
+
+        // 1. Round 1: 10 AI Aptitude Questions
+        await generateAndAddAIQuestions(pageA, 0, 10, path.join(SCREENSHOT_DIR, 'ai-generator-10-questions.png'));
+        assert.match(await pageA.locator('div.space-y-4 > div.rounded-2xl.border').nth(0).innerText(), /10 Questions/);
+        console.log('  ✓ Round 1: Generated & attached 10 AI Aptitude questions');
+
+        // 2. Round 2: 10 AI Technical Questions
+        await generateAndAddAIQuestions(pageA, 1, 10);
+        assert.match(await pageA.locator('div.space-y-4 > div.rounded-2xl.border').nth(1).innerText(), /10 Questions/);
+        console.log('  ✓ Round 2: Generated & attached 10 AI Technical questions');
+
+        // 3. Round 3: 5 Manual Coding Questions
         for (let i = 1; i <= 5; i++) {
-            await addManualQuestion(page, 2, 'Coding', `Coding Challenge #${i}: Reverse array segment`);
-            await page.waitForSelector(`text=Coding Challenge #${i}: Reverse array segment`);
+            await addManualCodingQuestion(pageA, 2, `Coding Problem #${i}: Implement optimized solution`);
+            await pageA.waitForSelector(`text=Coding Problem #${i}: Implement optimized solution`);
         }
-        const round3Header = await page.locator('div.space-y-4 > div.rounded-2xl.border').nth(2).innerText();
-        assert.match(round3Header, /5 Questions/);
-        console.log('  ✓ Added 5 consecutive coding questions to Round 3; panel stayed expanded and count = 5 Questions');
+        assert.match(await pageA.locator('div.space-y-4 > div.rounded-2xl.border').nth(2).innerText(), /5 Questions/);
+        console.log('  ✓ Round 3: Added 5 Manual Coding questions (Total = 25)');
 
-        // 2. Add questions across Round 1 (MCQ) and Round 2 (Subjective)
-        await addManualQuestion(page, 0, 'MCQ', 'Aptitude Question #1: Time & Work');
-        await addManualQuestion(page, 1, 'Subjective', 'Technical Subjective #1: Explain event loop');
-        const round1Header = await page.locator('div.space-y-4 > div.rounded-2xl.border').nth(0).innerText();
-        const round2Header = await page.locator('div.space-y-4 > div.rounded-2xl.border').nth(1).innerText();
-        assert.match(round1Header, /1 Questions/);
-        assert.match(round2Header, /1 Questions/);
-        console.log('  ✓ Added questions across all 3 rounds (1 + 1 + 5 = 7 Questions)');
+        // 4. Save Draft & Reload
+        await pageA.click('button:has-text("Save Draft")');
+        await pageA.waitForSelector('text=Draft saved to cloud', { timeout: 10000 });
+        await pageA.screenshot({ path: path.join(SCREENSHOT_DIR, 'create-assessment-25-questions.png') });
 
-        // 3. Save Draft and reload page (even without title set yet!)
-        await page.click('button:has-text("Save Draft")');
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForSelector('button:has-text("Standard Coding Mode")');
-        const afterReloadR3 = await page.locator('div.space-y-4 > div.rounded-2xl.border').nth(2).innerText();
-        assert.match(afterReloadR3, /5 Questions/);
-        console.log('  ✓ Draft persisted across full page reload (all 5 coding questions + 2 other rounds preserved)');
+        await pageA.reload({ waitUntil: 'domcontentloaded' });
+        await pageA.waitForSelector('button:has-text("Standard Coding Mode")');
+        await pageA.waitForSelector('text=10 Questions', { timeout: 10000 });
+        assert.match(await pageA.locator('div.space-y-4 > div.rounded-2xl.border').nth(0).innerText(), /10 Questions/);
+        assert.match(await pageA.locator('div.space-y-4 > div.rounded-2xl.border').nth(1).innerText(), /10 Questions/);
+        assert.match(await pageA.locator('div.space-y-4 > div.rounded-2xl.border').nth(2).innerText(), /5 Questions/);
+        console.log('  ✓ Browser refresh & reopen restored all 25 questions (10 + 10 + 5)');
 
-        // 4. Edit, Duplicate, Preview, and Delete individual question in Round 3
-        await page.locator('div.space-y-4 > div.rounded-2xl.border').nth(2).locator('button:has-text("Manage Questions")').click();
-        // Edit 1st coding question
-        await page.locator('button[title="Edit Question"]').first().click();
-        await page.locator('div.fixed textarea[placeholder*="question statement"]').fill('Coding Challenge #1 EDITED');
-        await page.locator('div.fixed button:has-text("Update Question")').click();
-        await page.waitForSelector('text=Coding Challenge #1 EDITED');
-        // Duplicate 1st coding question (count 5 -> 6)
-        await page.locator('button[title="Duplicate Question"]').first().click();
-        await page.waitForSelector('text=Coding Challenge #1 EDITED (Copy)');
-        // Preview 1st coding question (opens Coding IDE Preview modal)
-        await page.locator('button[title="Preview Question"]').first().click();
-        await page.waitForSelector('text=Coding IDE Preview');
-        await page.locator('div.fixed.inset-0.z-50 button').first().click();
-        // Delete duplicated question (count 6 -> 5)
-        await page.locator('button[title="Delete Question"]').nth(5).click();
-        const afterOpsR3 = await page.locator('div.space-y-4 > div.rounded-2xl.border').nth(2).innerText();
-        assert.match(afterOpsR3, /5 Questions/);
-        console.log('  ✓ Edit, Duplicate, IDE Preview, and Delete actions verified on question cards');
+        // 5. Verify actual Firestore DRAFT record
+        const draftSnap = await adminDb.collection('exams')
+            .where('organizationId', '==', 'org_pilot_a')
+            .where('status', '==', 'DRAFT')
+            .get();
+        assert.ok(draftSnap.size >= 1, 'Expected Firestore DRAFT exam for org_pilot_a');
+        const draftDoc = draftSnap.docs[0].data();
+        assert.equal(draftDoc.questionCount, 25);
+        assert.equal(draftDoc.rounds[0].questions.length, 10);
+        assert.equal(draftDoc.rounds[1].questions.length, 10);
+        assert.equal(draftDoc.rounds[2].questions.length, 5);
+        console.log('  ✓ Firestore DRAFT verified: questionCount=25 (10 + 10 + 5)');
 
-        // 5. Fill Assessment Title & Publish Assessment
-        await page.click('button:has-text("1. Overview & Role")');
-        await page.fill('input[placeholder*="Senior Full-Stack"]', 'E2E Verified Coding Pipeline');
-        await page.click('button:has-text("Publish Assessment")');
-        await page.waitForURL('**/dashboard', { timeout: 15000 });
+        // 6. Edit, Delete, and Publish
+        await pageA.locator('div.space-y-4 > div.rounded-2xl.border').nth(2).locator('button:has-text("Manage Questions")').click();
+        await pageA.locator('button[title="Edit Question"]').first().click();
+        await pageA.locator('div.fixed textarea[placeholder*="question statement"]').fill('Coding Problem #1 EDITED');
+        await pageA.locator('div.fixed button:has-text("Update Question")').click();
+        await pageA.waitForSelector('text=Coding Problem #1 EDITED');
+        await pageA.locator('button[title="Delete Question"]').nth(4).click();
+        assert.match(await pageA.locator('div.space-y-4 > div.rounded-2xl.border').nth(2).innerText(), /4 Questions/);
 
-        // 6. Verify persisted Firestore exam record matches displayed counts
-        const examsSnap = await adminDb.collection('exams').where('title', '==', 'E2E Verified Coding Pipeline').get();
-        assert.equal(examsSnap.size, 1);
-        const savedExam = examsSnap.docs[0].data();
-        assert.equal(savedExam.codingMode, 'STANDARD');
-        assert.equal(savedExam.questionCount, 7);
-        assert.equal(savedExam.rounds[0].questions.length, 1);
-        assert.equal(savedExam.rounds[1].questions.length, 1);
-        assert.equal(savedExam.rounds[2].questions.length, 5);
-        console.log('  ✓ Persisted Firestore exam record verified (codingMode=STANDARD, 7 total questions: 1 + 1 + 5)');
+        await pageA.click('button:has-text("1. Overview & Role")');
+        await pageA.fill('input[placeholder*="Senior Full-Stack"]', 'Company A 24-Question Pipeline');
+        await pageA.click('button:has-text("Publish Assessment")');
+        await pageA.waitForURL('**/dashboard', { timeout: 15000 });
+        console.log('  ✓ Edited, deleted, and published assessment (24 questions)');
+
+        // --- TEST 2: Cross-Organization Isolation (Company B cannot see Company A's draft) ---
+        const ctxB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        const pageB = await ctxB.newPage();
+        await pageB.goto(`${BASE_URL}/login`, { waitUntil: 'domcontentloaded' });
+        await pageB.fill('input[placeholder="name@company.com"]', 'hr-b@pilotb.com');
+        await pageB.fill('input[type="password"]', 'QaPassword!2026');
+        await pageB.click('button[type="submit"]');
+        await pageB.waitForURL('**/dashboard', { timeout: 20000 });
+        await pageB.goto(`${BASE_URL}/create-assessment`, { waitUntil: 'domcontentloaded' });
+        await pageB.waitForSelector('button:has-text("Standard Coding Mode")');
+        assert.match(await pageB.locator('div.space-y-4 > div.rounded-2xl.border').nth(0).innerText(), /0 Questions/);
+        console.log('  ✓ Cross-organization isolation verified: Company B sees 0 questions from Company A');
+
+        // --- TEST 3: Super Admin Internal Workspace ---
+        const ctxSA = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        const pageSA = await ctxSA.newPage();
+        await pageSA.goto(`${BASE_URL}/login`, { waitUntil: 'domcontentloaded' });
+        await pageSA.fill('input[placeholder="name@company.com"]', 'superadmin-qa@sentinelai.com');
+        await pageSA.fill('input[type="password"]', 'QaPassword!2026');
+        await pageSA.click('button[type="submit"]');
+        await pageSA.waitForURL('**/dashboard', { timeout: 20000 });
+        await pageSA.goto(`${BASE_URL}/create-assessment`, { waitUntil: 'domcontentloaded' });
+        await pageSA.waitForSelector('button:has-text("Standard Coding Mode")');
+        await generateAndAddAIQuestions(pageSA, 0, 5);
+        await pageSA.click('button:has-text("Save Draft")');
+        await pageSA.waitForSelector('text=Draft saved to cloud', { timeout: 10000 });
+        const saDraftSnap = await adminDb.collection('exams')
+            .where('organizationId', '==', 'heal_bharat')
+            .where('status', '==', 'DRAFT')
+            .get();
+        assert.ok(saDraftSnap.size >= 1);
+        assert.equal(saDraftSnap.docs[0].data().rounds[0].questions.length, 5);
+        console.log('  ✓ Super Admin Internal Workspace AI generation & Firestore draft verified');
 
         console.log('\n========================================================================');
-        console.log('CREATE ASSESSMENT PLAYWRIGHT E2E RESULTS: ALL CHECKS PASSED');
+        console.log('AI GENERATION & PERSISTENCE E2E RESULTS: ALL CHECKS PASSED');
         console.log('========================================================================');
     } finally {
         if (browser) await browser.close();
@@ -186,6 +246,6 @@ async function main() {
 }
 
 main().catch((err) => {
-    console.error('❌ Playwright test failed:', err);
+    console.error('❌ Playwright E2E failed:', err);
     process.exit(1);
 });

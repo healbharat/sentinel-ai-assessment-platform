@@ -190,6 +190,8 @@ export interface Question {
   tags?: string[];
   usageCount?: number;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
 
   // MCQ specific
   options?: string[];
@@ -256,6 +258,8 @@ export interface Exam {
   createdAt?: string;
   updatedAt?: string;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
   targetRole?: string;
   instructions?: string;
   isDraft?: boolean;
@@ -277,6 +281,8 @@ export interface AuditLog {
   details: string;
   severity: 'Info' | 'Warning' | 'Critical';
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
 }
 
 export interface CandidateResult {
@@ -287,6 +293,8 @@ export interface CandidateResult {
   examId?: string;
   examTitle?: string;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
   attemptId?: string;
   score: number;
   totalMarks?: number;
@@ -355,6 +363,8 @@ export interface CandidateProfile {
   assignedExamTitle?: string;
   invitedAt?: string;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
   invitationStatus?: 'NOT_SENT' | 'QUEUED' | 'SENDING' | 'SENT' | 'DELIVERED' | 'BOUNCED' | 'FAILED';
   assessmentStatus?: 'NOT_STARTED' | 'LINK_OPENED' | 'SYSTEM_CHECK' | 'IN_PROGRESS' | 'EVALUATION_PENDING' | 'COMPLETED' | 'EXPIRED' | 'ABANDONED';
   screeningStatus?: 'PENDING' | 'RECOMMENDED_FOR_REVIEW' | 'NEEDS_HUMAN_REVIEW' | 'BELOW_DEFINED_SCORE_THRESHOLD' | 'SHORTLISTED' | 'REJECTED' | 'RETEST_REQUESTED';
@@ -382,6 +392,8 @@ export interface Invitation {
   candidateName: string;
   candidateId?: string;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
   createdAt?: string;
   expiresAt: string;
   used: boolean;
@@ -541,6 +553,8 @@ export interface Review {
   comment: string;
   createdAt: string;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
   sentiment?: 'Positive' | 'Neutral' | 'Critical';
   category?: string;
   assessmentTitle?: string;
@@ -576,6 +590,8 @@ export interface InterviewSession {
   totalSlots: number;
   createdAt: string;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
   evaluatorName?: string;
   evaluatorEmail?: string;
   evaluatorPin?: string;
@@ -613,6 +629,8 @@ export interface SelectedStudent {
     panUrl?: string;
   };
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
 }
 
 export interface TaskSubmission {
@@ -624,6 +642,8 @@ export interface TaskSubmission {
   githubLink: string;
   submittedAt: string;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
 }
 
 export interface InternshipSubmission {
@@ -650,6 +670,8 @@ export interface InternshipSubmission {
   aiSummary?: string;
   aiSentiment?: string;
   organizationId?: string; // Multi-tenant isolation
+  roundId?: string;
+  assessmentId?: string;
 }
 
 // ============================================================================

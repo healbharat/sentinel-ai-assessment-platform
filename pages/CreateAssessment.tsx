@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../services/db';
 import { auth } from '../services/firebase';
 import { fetchVerifiedRuntimes, CODING_LANGUAGE_REGISTRY, CodingLanguageSpec } from '../services/codingRuntimeRegistry';
@@ -22,13 +22,15 @@ import {
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { HEAL_BHARAT_ORG_ID } from '../services/migrationService';
-import { generateAIQuestions } from '../services/aiService';
+import { generateAIQuestions, normalizeGeneratedQuestion } from '../services/aiService';
 import { 
     validatePipeline, 
     saveAssessmentDraft, 
     loadAssessmentDraft, 
     clearAssessmentDraft, 
-    duplicateRound 
+    duplicateRound,
+    saveAssessmentDraftToCloud,
+    loadLatestAssessmentDraftFromCloud
 } from '../services/assessmentService';
 import { FULL_QUESTION_BANK } from '../data/mockQuestions';
 import { 
@@ -216,8 +218,10 @@ const ROUND_PRESETS: { label: string; description: string; rounds: RoundConfig[]
 
 export const CreateAssessment: React.FC = () => {
     const navigate = useNavigate();
-    const { user } = useAuth();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const { user, isLoading: authLoading, isSuperAdmin } = useAuth();
     const tenantOrgId = user?.organizationId || HEAL_BHARAT_ORG_ID;
+    const requestedExamId = searchParams.get('examId');
 
     // Builder Navigation State
     const [activeTab, setActiveTab] = useState<'details' | 'rounds' | 'proctoring' | 'review'>('rounds');
@@ -267,11 +271,12 @@ export const CreateAssessment: React.FC = () => {
     }, []);
 
     // Save & Publish State
+    const [draftExamId, setDraftExamId] = useState<string>(() => requestedExamId || `exam_draft_${Date.now()}`);
     const [isSaving, setIsSaving] = useState(false);
     const [draftStatus, setDraftStatus] = useState<string>('');
     const [saveError, setSaveError] = useState<string>('');
     const [previewQuestion, setPreviewQuestion] = useState<Question | null>(null);
-    const draftHydratedRef = React.useRef<boolean>(false);
+    const hydratedOrgRef = React.useRef<string | null>(null);
 
     // Modal States
     const [configRound, setConfigRound] = useState<RoundConfig | null>(null);
@@ -310,6 +315,7 @@ export const CreateAssessment: React.FC = () => {
     const [aiSelectedTypes, setAiSelectedTypes] = useState<QuestionType[]>([QuestionType.MCQ]);
     const [isGeneratingAI, setIsGeneratingAI] = useState(false);
     const [aiGeneratedQuestions, setAiGeneratedQuestions] = useState<Question[]>([]);
+    const [selectedAiQuestionIds, setSelectedAiQuestionIds] = useState<string[]>([]);
     const [aiSaveToQuestionBank, setAiSaveToQuestionBank] = useState(true);
 
     // Question Bank Selector State
@@ -342,54 +348,64 @@ export const CreateAssessment: React.FC = () => {
         loadBank();
     }, [tenantOrgId]);
 
-    // Check for saved draft (loads even if title is empty, without overwriting active edits)
+    // Load saved draft from Firestore (by ?examId= or latest org draft) with localStorage fallback
     useEffect(() => {
-        if (draftHydratedRef.current) return;
-        const draft = loadAssessmentDraft(tenantOrgId);
-        const hasDraftQuestions = Boolean(draft?.rounds?.some(r => (r.questions?.length || 0) > 0));
-        if (draft && (draft.title || hasDraftQuestions)) {
-            if (draft.title) setTitle(draft.title);
-            if (draft.description) setDescription(draft.description);
-            if (draft.targetRole) setTargetRole(draft.targetRole);
-            if (draft.passingScore) setPassingCutoff(draft.passingScore);
-            if (draft.securityLevel) setSecurityLevel(draft.securityLevel);
-            if (draft.codingMode) setCodingMode(draft.codingMode);
-            if (draft.rounds && draft.rounds.length > 0) {
-                setRounds(draft.rounds);
-                setExpandedRoundId(draft.rounds[0].id);
-            }
-            setDraftStatus('Loaded saved draft');
-            setTimeout(() => setDraftStatus(''), 4000);
-        }
-        draftHydratedRef.current = true;
-    }, [tenantOrgId]);
+        if (authLoading) return;
+        const hydrateKey = `${tenantOrgId}::${requestedExamId || 'latest'}`;
+        if (hydratedOrgRef.current === hydrateKey) return;
+        hydratedOrgRef.current = hydrateKey;
 
-    // Auto-persist draft whenever rounds or assessment metadata change after hydration
+        let cancelled = false;
+        const hydrate = async () => {
+            try {
+                let cloudDraft: Exam | null = null;
+                if (requestedExamId) {
+                    const fetched = await db.getExamById(requestedExamId);
+                    if (fetched && (isSuperAdmin || !fetched.organizationId || fetched.organizationId === tenantOrgId)) {
+                        cloudDraft = fetched;
+                    }
+                } else {
+                    cloudDraft = await loadLatestAssessmentDraftFromCloud(tenantOrgId, isSuperAdmin).catch(() => null);
+                }
+
+                const localDraft = loadAssessmentDraft(tenantOrgId);
+                const chosen: Partial<Exam> | null = cloudDraft || localDraft;
+                const hasQuestions = Boolean(chosen?.rounds?.some(r => (r.questions?.length || 0) > 0));
+
+                if (!cancelled && chosen && (chosen.title || hasQuestions)) {
+                    if (chosen.id) setDraftExamId(chosen.id);
+                    if (chosen.title) setTitle(chosen.title);
+                    if (chosen.description) setDescription(chosen.description);
+                    if (chosen.targetRole) setTargetRole(chosen.targetRole);
+                    if (chosen.passingScore) setPassingCutoff(chosen.passingScore);
+                    if (chosen.securityLevel) setSecurityLevel(chosen.securityLevel);
+                    if (chosen.codingMode) setCodingMode(chosen.codingMode);
+                    if (chosen.rounds && chosen.rounds.length > 0) {
+                        setRounds(chosen.rounds);
+                        setExpandedRoundId(chosen.rounds[0].id);
+                    }
+                    setDraftStatus(cloudDraft ? 'Loaded saved cloud draft' : 'Loaded local draft');
+                    setTimeout(() => setDraftStatus(''), 4000);
+                }
+            } catch (err: any) {
+                if (!cancelled) {
+                    console.error('Draft hydration error:', err);
+                    setSaveError(`Could not load saved draft from database: ${err?.message || 'Unknown error'}`);
+                }
+            }
+        };
+        hydrate();
+        return () => { cancelled = true; };
+    }, [authLoading, tenantOrgId, requestedExamId, isSuperAdmin]);
+
+    // Auto-persist local draft whenever rounds or assessment metadata change after hydration
     useEffect(() => {
-        if (!draftHydratedRef.current) return;
+        if (authLoading || !hydratedOrgRef.current) return;
         const hasAnyQuestions = rounds.some(r => (r.questions?.length || 0) > 0);
         if (!title.trim() && !hasAnyQuestions) return;
-        saveAssessmentDraft({
-            title,
-            description,
-            targetRole,
-            passingScore: passingCutoff,
-            securityLevel,
-            codingMode,
-            rounds
-        }, tenantOrgId);
-    }, [title, description, targetRole, passingCutoff, securityLevel, codingMode, rounds, tenantOrgId]);
-
-    // Live Pipeline Validation
-    const validation = useMemo(() => {
-        return validatePipeline(title, rounds);
-    }, [title, rounds]);
-
-    // Handle manual draft save
-    const handleSaveDraft = () => {
         try {
-            setSaveError('');
             saveAssessmentDraft({
+                id: draftExamId,
                 title,
                 description,
                 targetRole,
@@ -398,10 +414,62 @@ export const CreateAssessment: React.FC = () => {
                 codingMode,
                 rounds
             }, tenantOrgId);
-            setDraftStatus('Draft saved successfully');
-            setTimeout(() => setDraftStatus(''), 3000);
+        } catch {
+            // Non-blocking localStorage quota fallback
+        }
+    }, [authLoading, draftExamId, title, description, targetRole, passingCutoff, securityLevel, codingMode, rounds, tenantOrgId]);
+
+    // Live Pipeline Validation
+    const validation = useMemo(() => {
+        return validatePipeline(title, rounds);
+    }, [title, rounds]);
+
+    const persistDraftSnapshot = async (nextRounds: RoundConfig[], silent: boolean = false) => {
+        setSaveError('');
+        saveAssessmentDraft({
+            id: draftExamId,
+            title,
+            description,
+            targetRole,
+            passingScore: passingCutoff,
+            securityLevel,
+            codingMode,
+            rounds: nextRounds
+        }, tenantOrgId);
+
+        if (!user) return;
+        try {
+            const saved = await saveAssessmentDraftToCloud({
+                id: draftExamId,
+                title,
+                description,
+                targetRole,
+                passingScore: passingCutoff,
+                securityLevel,
+                codingMode,
+                rounds: nextRounds
+            }, tenantOrgId);
+            if (saved.id && searchParams.get('examId') !== saved.id) {
+                hydratedOrgRef.current = `${tenantOrgId}::${saved.id}`;
+                setSearchParams({ examId: saved.id }, { replace: true });
+            }
+            if (!silent) {
+                setDraftStatus('Draft saved to cloud');
+                setTimeout(() => setDraftStatus(''), 3000);
+            }
         } catch (err: any) {
-            setSaveError(err?.message || 'Failed to save assessment draft locally.');
+            console.error('Firestore draft persistence error:', err);
+            setSaveError(`Database draft sync failed: ${err?.message || 'Missing permissions or offline'}. Questions remain preserved locally.`);
+        }
+    };
+
+    // Handle manual draft save
+    const handleSaveDraft = async () => {
+        setIsSaving(true);
+        try {
+            await persistDraftSnapshot(rounds, false);
+        } finally {
+            setIsSaving(false);
         }
     };
 
@@ -593,28 +661,29 @@ export const CreateAssessment: React.FC = () => {
             testCases: manualQuestionType === QuestionType.CODING ? manualTestCases : undefined,
             rubric: (manualQuestionType === QuestionType.SUBJECTIVE || manualQuestionType === QuestionType.SCENARIO) ? manualRubric : undefined,
             wordLimit: (manualQuestionType === QuestionType.SUBJECTIVE || manualQuestionType === QuestionType.SCENARIO) ? manualWordLimit : undefined,
-            organizationId: tenantOrgId
+            organizationId: tenantOrgId,
+            roundId: targetRoundId,
+            assessmentId: draftExamId
         };
 
-        setRounds(prev => prev.map(r => {
+        const nextRounds = rounds.map(r => {
             if (r.id !== targetRoundId) return r;
             const existingQs = r.questions || [];
-            let updatedQs: Question[];
-            if (editingQuestion) {
-                updatedQs = existingQs.map(q => q.id === editingQuestion.question.id ? newQuestion : q);
-            } else {
-                updatedQs = [...existingQs, newQuestion];
-            }
+            const updatedQs = editingQuestion
+                ? existingQs.map(q => q.id === editingQuestion.question.id ? newQuestion : q)
+                : [...existingQs, newQuestion];
             return {
                 ...r,
                 questions: updatedQs,
                 totalMarks: updatedQs.reduce((sum, q) => sum + (q.points || 0), 0)
             };
-        }));
+        });
 
+        setRounds(nextRounds);
         setExpandedRoundId(targetRoundId);
         setManualModalRoundId(null);
         setEditingQuestion(null);
+        void persistDraftSnapshot(nextRounds, true);
     };
 
     // Open AI Generator Modal
@@ -622,6 +691,7 @@ export const CreateAssessment: React.FC = () => {
         const targetR = rounds.find(r => r.id === roundId);
         setAiModalRoundId(roundId);
         setAiGeneratedQuestions([]);
+        setSelectedAiQuestionIds([]);
         if (targetR) {
             setAiTopic(`${targetR.title}: Core Principles, Edge Cases & Practical Application`);
             if (targetR.type === RoundType.CODING || targetR.type === RoundType.LIVE_CODING || targetR.type === RoundType.PROGRAMMING) {
@@ -642,6 +712,7 @@ export const CreateAssessment: React.FC = () => {
         }
 
         setIsGeneratingAI(true);
+        setSaveError('');
         try {
             const countToGen = aiCount === -1 ? (Number(aiCustomCount) || 10) : aiCount;
             const targetR = rounds.find(r => r.id === aiModalRoundId);
@@ -655,9 +726,26 @@ export const CreateAssessment: React.FC = () => {
                 questionTypes: aiSelectedTypes
             });
 
-            setAiGeneratedQuestions(generated);
+            if (!Array.isArray(generated) || generated.length === 0) {
+                throw new Error('AI generator returned 0 questions. Please refine the topic and try again.');
+            }
+
+            const normalized = generated.map((q, idx) =>
+                normalizeGeneratedQuestion(q, idx, {
+                    topic: aiTopic,
+                    difficulty: aiDifficulty,
+                    fallbackType: aiSelectedTypes[0] || QuestionType.MCQ,
+                    organizationId: tenantOrgId,
+                    roundId: aiModalRoundId || undefined,
+                    assessmentId: draftExamId
+                })
+            );
+
+            setAiGeneratedQuestions(normalized);
+            setSelectedAiQuestionIds(normalized.map(q => q.id));
         } catch (error: any) {
             console.error('AI Generation error:', error);
+            setSaveError(`AI Question Generation failed: ${error.message || 'Please try again.'}`);
             alert(`AI Question Generation encountered an issue: ${error.message || 'Please try again.'}`);
         } finally {
             setIsGeneratingAI(false);
@@ -669,12 +757,24 @@ export const CreateAssessment: React.FC = () => {
         if (!aiModalRoundId || aiGeneratedQuestions.length === 0) return;
 
         const targetRoundId = aiModalRoundId;
-        const normalizedQuestions = aiGeneratedQuestions.map((q, idx) => ({
-            ...q,
-            id: q.id || `q_ai_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`
-        }));
+        const chosenQuestions = aiGeneratedQuestions.filter(q => selectedAiQuestionIds.includes(q.id));
+        if (chosenQuestions.length === 0) {
+            alert('Select at least one generated question to add to this round.');
+            return;
+        }
 
-        setRounds(prev => prev.map(r => {
+        const normalizedQuestions = chosenQuestions.map((q, idx) =>
+            normalizeGeneratedQuestion(q, idx, {
+                topic: aiTopic,
+                difficulty: aiDifficulty,
+                fallbackType: q.type,
+                organizationId: tenantOrgId,
+                roundId: targetRoundId,
+                assessmentId: draftExamId
+            })
+        );
+
+        const nextRounds = rounds.map(r => {
             if (r.id !== targetRoundId) return r;
             const existing = r.questions || [];
             const merged = [...existing, ...normalizedQuestions];
@@ -683,26 +783,34 @@ export const CreateAssessment: React.FC = () => {
                 questions: merged,
                 totalMarks: merged.reduce((sum, q) => sum + (q.points || 0), 0)
             };
-        }));
+        });
 
+        setRounds(nextRounds);
         setExpandedRoundId(targetRoundId);
 
         // If requested, also sync into Question Bank
         if (aiSaveToQuestionBank) {
-            for (const q of aiGeneratedQuestions) {
+            let bankFailures = 0;
+            for (const q of normalizedQuestions) {
                 try {
                     await db.addQuestion({
                         ...q,
                         organizationId: tenantOrgId
                     });
                 } catch (e) {
+                    bankFailures++;
                     console.warn("Failed to sync question to bank:", e);
                 }
+            }
+            if (bankFailures > 0) {
+                setSaveError(`${bankFailures} generated question(s) were added to the round, but could not be synced to the organization Question Bank.`);
             }
         }
 
         setAiModalRoundId(null);
         setAiGeneratedQuestions([]);
+        setSelectedAiQuestionIds([]);
+        await persistDraftSnapshot(nextRounds, true);
     };
 
     // Question Bank Import Handling
@@ -740,22 +848,32 @@ export const CreateAssessment: React.FC = () => {
         const questionsToAdd = allBankQuestions.filter(q => selectedBankIds.includes(q.id));
 
         const targetRoundId = bankModalRoundId;
-        setRounds(prev => prev.map(r => {
+        const nextRounds = rounds.map(r => {
             if (r.id !== targetRoundId) return r;
             const existing = r.questions || [];
-            // Filter duplicates
-            const nonDuplicates = questionsToAdd.filter(qa => !existing.some(e => e.id === qa.id || e.text === qa.text));
+            // Filter duplicates and stamp round/assessment/org ownership
+            const nonDuplicates = questionsToAdd
+                .filter(qa => !existing.some(e => e.id === qa.id || e.text === qa.text))
+                .map((qa, idx) => ({
+                    ...qa,
+                    id: qa.id || `q_bank_${Date.now()}_${idx}`,
+                    roundId: targetRoundId,
+                    assessmentId: draftExamId,
+                    organizationId: tenantOrgId
+                }));
             const merged = [...existing, ...nonDuplicates];
             return {
                 ...r,
                 questions: merged,
                 totalMarks: merged.reduce((sum, q) => sum + (q.points || 0), 0)
             };
-        }));
+        });
 
+        setRounds(nextRounds);
         setExpandedRoundId(targetRoundId);
         setBankModalRoundId(null);
         setSelectedBankIds([]);
+        void persistDraftSnapshot(nextRounds, true);
     };
 
     // Save and Publish Assessment
@@ -789,7 +907,7 @@ export const CreateAssessment: React.FC = () => {
             const totalQuestionsCount = activeRounds.reduce((acc, r) => acc + (r.questions?.length || 0), 0);
 
             const newExam: Exam = {
-                id: `exam-${Date.now()}`,
+                id: draftExamId && !draftExamId.startsWith('exam_draft_') ? draftExamId : `exam-${Date.now()}`,
                 title: title.trim(),
                 description: description.trim() || `${activeRounds.length}-Round Comprehensive Assessment`,
                 type: 'Mixed',
@@ -803,7 +921,8 @@ export const CreateAssessment: React.FC = () => {
                 passingScore: passingCutoff,
                 targetRole: targetRole,
                 organizationId: tenantOrgId,
-                createdAt: new Date().toISOString()
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
             };
 
             await db.saveExam(newExam);
@@ -909,6 +1028,18 @@ export const CreateAssessment: React.FC = () => {
                         </Button>
                     </div>
                 </div>
+
+                {saveError && (
+                    <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2">
+                            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                            <span>{saveError}</span>
+                        </span>
+                        <button type="button" onClick={() => setSaveError('')} className="text-red-500 hover:text-red-700 font-semibold">
+                            Dismiss
+                        </button>
+                    </div>
+                )}
 
                 {/* Coding Assessment Mode Selector & Mode-Specific Availability */}
                 <div className="mb-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -1973,21 +2104,49 @@ export const CreateAssessment: React.FC = () => {
                                     <div className="flex items-center justify-between">
                                         <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                                             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                                            Generated ({aiGeneratedQuestions.length}) Questions Ready for Review
+                                            Generated ({aiGeneratedQuestions.length}) Questions • {selectedAiQuestionIds.length} Selected
                                         </h4>
-                                        <span className="text-[11px] text-slate-500">
-                                            Edit or delete unwanted questions before adding to the round
-                                        </span>
+                                        <div className="flex items-center gap-2 text-[11px]">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setSelectedAiQuestionIds(
+                                                        selectedAiQuestionIds.length === aiGeneratedQuestions.length
+                                                            ? []
+                                                            : aiGeneratedQuestions.map(q => q.id)
+                                                    )
+                                                }
+                                                className="text-blue-600 hover:underline font-semibold"
+                                            >
+                                                {selectedAiQuestionIds.length === aiGeneratedQuestions.length ? 'Deselect All' : 'Select All'}
+                                            </button>
+                                            <span className="text-slate-400">|</span>
+                                            <span className="text-slate-500">Uncheck or delete unwanted questions</span>
+                                        </div>
                                     </div>
 
                                     <div className="space-y-2.5 max-h-[350px] overflow-y-auto pr-1">
-                                        {aiGeneratedQuestions.map((q, idx) => (
+                                        {aiGeneratedQuestions.map((q, idx) => {
+                                            const isSelected = selectedAiQuestionIds.includes(q.id);
+                                            return (
                                             <div
                                                 key={q.id}
-                                                className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-2"
+                                                className={`bg-white p-3.5 rounded-xl border shadow-2xs space-y-2 ${isSelected ? 'border-blue-300' : 'border-slate-200 opacity-65'}`}
                                             >
                                                 <div className="flex items-start justify-between gap-3">
                                                     <div className="flex items-start gap-2 min-w-0">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={isSelected}
+                                                            onChange={(e) => {
+                                                                if (e.target.checked) {
+                                                                    setSelectedAiQuestionIds(prev => [...prev, q.id]);
+                                                                } else {
+                                                                    setSelectedAiQuestionIds(prev => prev.filter(id => id !== q.id));
+                                                                }
+                                                            }}
+                                                            className="mt-1 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                                        />
                                                         <span className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">
                                                             {idx + 1}
                                                         </span>
@@ -2009,7 +2168,11 @@ export const CreateAssessment: React.FC = () => {
                                                     </div>
 
                                                     <button
-                                                        onClick={() => setAiGeneratedQuestions(prev => prev.filter(x => x.id !== q.id))}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setAiGeneratedQuestions(prev => prev.filter(x => x.id !== q.id));
+                                                            setSelectedAiQuestionIds(prev => prev.filter(id => id !== q.id));
+                                                        }}
                                                         className="text-slate-400 hover:text-red-600 p-1 shrink-0"
                                                         title="Remove this question"
                                                     >
@@ -2041,7 +2204,8 @@ export const CreateAssessment: React.FC = () => {
                                                     </p>
                                                 )}
                                             </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 </div>
                             )}
@@ -2066,11 +2230,11 @@ export const CreateAssessment: React.FC = () => {
                                 <Button
                                     variant="primary"
                                     size="sm"
-                                    disabled={aiGeneratedQuestions.length === 0}
+                                    disabled={selectedAiQuestionIds.length === 0}
                                     onClick={handleCommitAIQuestions}
                                     className="bg-blue-600 hover:bg-blue-700 text-white"
                                 >
-                                    Add ({aiGeneratedQuestions.length}) Questions to Round
+                                    Add ({selectedAiQuestionIds.length}) Questions to Round
                                 </Button>
                             </div>
                         </div>
