@@ -65,6 +65,7 @@ export const Dashboard: React.FC = () => {
   const { settings } = useSettings();
   const [candidates, setCandidates] = useState<any[]>([]);
   const [results, setResults] = useState<any[]>([]);
+  const [exams, setExams] = useState<any[]>([]);
   const [stats, setStats] = useState({
     totalCandidates: 0,
     avgScore: 0,
@@ -158,9 +159,17 @@ export const Dashboard: React.FC = () => {
       }));
     }, orgId, isSuperAdmin);
 
+    const unsubExams = dbService.subscribeToExams((examList) => {
+      const sorted = [...examList].sort(
+        (a: any, b: any) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime()
+      );
+      setExams(sorted);
+    }, orgId, isSuperAdmin);
+
     return () => {
       unsubResults();
       unsubCandidates();
+      unsubExams();
     };
   }, [user]);
 
@@ -620,6 +629,52 @@ export const Dashboard: React.FC = () => {
               </tbody>
             </table>
           </div>
+        </div>
+
+        {/* Assessments (Published & Drafts) */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Assessments &amp; Pipelines ({exams.length})</h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">Published assessments and saved drafts for your workspace</p>
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => navigate('/create-assessment')} className="text-xs">
+              <Plus className="w-3.5 h-3.5 mr-1" /> Create Assessment
+            </Button>
+          </div>
+          {exams.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">No assessments created yet. Click "New Assessment" to build one.</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {exams.slice(0, 10).map((ex) => (
+                <div key={ex.id} className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 text-xs">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 truncate">{ex.title || 'Untitled Assessment'}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        ex.status === 'PUBLISHED' || ex.status === 'active'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {ex.status || 'DRAFT'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      {ex.rounds?.length || 1} Rounds • {ex.questionCount || 0} Questions • {ex.durationMinutes || 0} mins
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button variant="secondary" size="sm" onClick={() => navigate(`/assessments/${ex.id}`)} className="text-[11px]">
+                      View Details
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => navigate(`/create-assessment?examId=${ex.id}`)} className="text-[11px]">
+                      Edit
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

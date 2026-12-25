@@ -19,6 +19,7 @@ const ExamInterface = lazy(() => import('./pages/ExamInterface').then(m => ({ de
 const FinishScreen = lazy(() => import('./pages/FinishScreen').then(m => ({ default: m.FinishScreen })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
 const CreateAssessment = lazy(() => import('./pages/CreateAssessment').then(m => ({ default: m.CreateAssessment })));
+const AssessmentDetailsPage = lazy(() => import('./pages/AssessmentDetailsPage').then(m => ({ default: m.AssessmentDetailsPage })));
 const QuestionBank = lazy(() => import('./pages/QuestionBank').then(m => ({ default: m.QuestionBank })));
 const CandidatesPage = lazy(() => import('./pages/CandidatesPage').then(m => ({ default: m.CandidatesPage })));
 const CandidateDetailPage = lazy(() => import('./pages/CandidateDetailPage').then(m => ({ default: m.CandidateDetailPage })));
@@ -140,6 +141,7 @@ const App: React.FC = () => {
                       <Route path="/interviews" element={<AdminInterviewPage />} />
                       <Route path="/verification" element={<VerificationDashboard />} />
                       <Route path="/create-assessment" element={<CreateAssessment />} />
+                      <Route path="/assessments/:examId" element={<AssessmentDetailsPage />} />
                       <Route path="/task-submissions" element={<TaskSubmissionsDashboard />} />
                       <Route path="/internship-reviews" element={<AdminInternshipReviews />} />
                       <Route path="/coding-reviews" element={<CodingEvaluationDashboard />} />

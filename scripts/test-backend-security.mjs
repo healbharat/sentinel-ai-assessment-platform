@@ -48,6 +48,7 @@ async function main() {
 
         const protectedPosts = [
             '/api/assessments/generate-questions',
+            '/api/assessments/publish',
             '/api/invitations/create',
             '/api/invitations/send-email',
             '/api/evaluations/submit',

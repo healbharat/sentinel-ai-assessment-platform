@@ -771,6 +771,168 @@ Important: Ensure realistic, high-quality, practical interview-grade questions. 
 });
 
 /**
+ * POST /api/assessments/publish
+ * Server-authoritative atomic assessment publication with RBAC, validation,
+ * coding-mode checks, and idempotency against duplicate clicks.
+ */
+app.post('/api/assessments/publish', requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+    try {
+        const {
+            examId,
+            draftId,
+            idempotencyKey,
+            title,
+            description,
+            targetRole,
+            passingScore = 60,
+            securityLevel = 'high',
+            codingMode = 'STANDARD',
+            rounds = [],
+            organizationId
+        } = req.body || {};
+
+        const targetOrgId = organizationId || req.user.organizationId || 'heal_bharat';
+        if (!requireTenantAccess(req, targetOrgId)) {
+            return res.status(403).json({ success: false, error: 'Cross-tenant assessment publication denied.' });
+        }
+
+        if (!title || !String(title).trim()) {
+            return res.status(400).json({ success: false, section: 'details', error: 'Assessment title is required.' });
+        }
+
+        const activeRounds = Array.isArray(rounds) ? rounds.filter(r => r && r.isEnabled !== false) : [];
+        if (activeRounds.length === 0) {
+            return res.status(400).json({ success: false, section: 'rounds', error: 'At least one active assessment round is required.' });
+        }
+
+        const seenQuestionIds = new Set();
+        let totalDuration = 0;
+        let totalQuestionsCount = 0;
+        let totalMarks = 0;
+        let hasCoding = false;
+
+        for (let rIdx = 0; rIdx < activeRounds.length; rIdx++) {
+            const r = activeRounds[rIdx];
+            const qs = Array.isArray(r.questions) ? r.questions : [];
+            if ((Number(r.durationMinutes) || 0) <= 0) {
+                return res.status(400).json({ success: false, section: 'rounds', error: `Round ${rIdx + 1} ("${r.title}") must have duration > 0 minutes.` });
+            }
+            if (qs.length === 0 && r.isMandatory !== false) {
+                return res.status(400).json({ success: false, section: 'rounds', error: `Round ${rIdx + 1} ("${r.title}") has 0 questions.` });
+            }
+            if (r.type === 'CODING' || r.type === 'LIVE_CODING') hasCoding = true;
+
+            let roundMarks = 0;
+            for (let qIdx = 0; qIdx < qs.length; qIdx++) {
+                const q = qs[qIdx];
+                if (!q.id || seenQuestionIds.has(q.id)) {
+                    return res.status(400).json({ success: false, section: 'rounds', error: `Duplicate or missing question ID in Round ${rIdx + 1}, Question ${qIdx + 1}.` });
+                }
+                seenQuestionIds.add(q.id);
+                const pts = Number(q.points);
+                if (!Number.isFinite(pts) || pts <= 0) {
+                    return res.status(400).json({ success: false, section: 'rounds', error: `Invalid marks for Round ${rIdx + 1}, Question ${qIdx + 1}.` });
+                }
+                if (q.type === 'CODING') hasCoding = true;
+                if (q.type === 'MCQ') {
+                    const opts = Array.isArray(q.options) ? q.options.filter(o => String(o || '').trim().length > 0) : [];
+                    if (opts.length < 2 || q.correctOptionIndex === undefined || q.correctOptionIndex < 0 || q.correctOptionIndex >= opts.length) {
+                        return res.status(400).json({ success: false, section: 'rounds', error: `MCQ in Round ${rIdx + 1}, Question ${qIdx + 1} is missing valid options or correct answer.` });
+                    }
+                }
+                roundMarks += pts;
+            }
+
+            r.totalMarks = roundMarks || Number(r.totalMarks) || 0;
+            totalDuration += Number(r.durationMinutes) || 0;
+            totalQuestionsCount += qs.length;
+            totalMarks += r.totalMarks;
+        }
+
+        const effectiveCodingMode = codingMode === 'ENTERPRISE' ? 'ENTERPRISE' : 'STANDARD';
+        if (hasCoding && effectiveCodingMode === 'ENTERPRISE' && !isSandboxEnabled()) {
+            return res.status(409).json({
+                success: false,
+                code: 'SANDBOX_DISABLED',
+                section: 'rounds',
+                error: 'Enterprise Coding Mode requires a verified isolated compiler sandbox, which is currently offline. Switch to Standard Coding Mode to publish for manual review.'
+            });
+        }
+
+        if (idempotencyKey) {
+            const existingSnap = await adminDb.collection('exams')
+                .where('organizationId', '==', targetOrgId)
+                .where('publishIdempotencyKey', '==', idempotencyKey)
+                .limit(1)
+                .get();
+            if (!existingSnap.empty) {
+                const existingExam = { id: existingSnap.docs[0].id, ...existingSnap.docs[0].data() };
+                return res.json({ success: true, deduplicated: true, exam: existingExam });
+            }
+        }
+
+        const targetExamId = (examId && !String(examId).startsWith('exam_draft_'))
+            ? String(examId)
+            : `exam_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        const now = new Date().toISOString();
+
+        const publishedExam = {
+            id: targetExamId,
+            title: String(title).trim(),
+            description: String(description || '').trim() || `${activeRounds.length}-Round Comprehensive Assessment`,
+            type: hasCoding ? 'Coding' : 'Mixed',
+            difficulty: 'Medium',
+            durationMinutes: totalDuration,
+            questionCount: totalQuestionsCount,
+            totalMarks,
+            status: 'PUBLISHED',
+            rounds: activeRounds,
+            securityLevel,
+            codingMode: effectiveCodingMode,
+            automatedExecutionAvailable: effectiveCodingMode === 'ENTERPRISE' ? isSandboxEnabled() : false,
+            passingScore: Number(passingScore) || 60,
+            targetRole: String(targetRole || 'Full Stack Software Engineer'),
+            organizationId: targetOrgId,
+            publishedBy: req.user.uid,
+            publishedAt: now,
+            publishIdempotencyKey: idempotencyKey || null,
+            createdAt: now,
+            updatedAt: now
+        };
+
+        await adminDb.runTransaction(async (tx) => {
+            let shouldDeleteDraft = false;
+            const draftRef = (draftId && String(draftId) !== targetExamId)
+                ? adminDb.collection('exams').doc(String(draftId))
+                : null;
+            if (draftRef) {
+                const draftSnap = await tx.get(draftRef);
+                shouldDeleteDraft = draftSnap.exists && draftSnap.data()?.organizationId === targetOrgId && draftSnap.data()?.status === 'DRAFT';
+            }
+            tx.set(adminDb.collection('exams').doc(targetExamId), publishedExam, { merge: true });
+            if (draftRef && shouldDeleteDraft) {
+                tx.delete(draftRef);
+            }
+        });
+
+        await adminDb.collection('audit_logs').add({
+            actor: req.user.email || req.user.uid,
+            actorUid: req.user.uid,
+            action: 'Assessment Published',
+            details: `Published "${publishedExam.title}" (${targetExamId}) with ${activeRounds.length} rounds, ${totalQuestionsCount} questions, ${totalMarks} marks.`,
+            severity: 'Info',
+            organizationId: targetOrgId,
+            timestamp: now
+        }).catch(() => {});
+
+        res.json({ success: true, exam: publishedExam });
+    } catch (error) {
+        console.error('Assessment publish failed:', error);
+        res.status(500).json({ success: false, error: error.message || 'Failed to publish assessment.' });
+    }
+});
+
+/**
  * POST /api/invitations/create
  * Secure backend invitation token generator
  */

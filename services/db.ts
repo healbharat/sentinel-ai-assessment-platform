@@ -413,6 +413,26 @@ class DatabaseService {
 
     async saveExam(exam: Exam) { return this.add(COLS.EXAMS, exam, exam.id); }
 
+    async publishExamTransaction(exam: Exam, draftIdToDelete?: string): Promise<Exam> {
+        const cleanExam = this.sanitize(exam);
+        await runTransaction(db, async (tx) => {
+            let shouldDeleteDraft = false;
+            const draftRef = draftIdToDelete && draftIdToDelete !== cleanExam.id
+                ? doc(db, COLS.EXAMS, draftIdToDelete)
+                : null;
+            if (draftRef) {
+                const draftSnap = await tx.get(draftRef);
+                shouldDeleteDraft = draftSnap.exists() && draftSnap.data()?.status === 'DRAFT';
+            }
+            const examRef = doc(db, COLS.EXAMS, cleanExam.id);
+            tx.set(examRef, cleanExam, { merge: true });
+            if (draftRef && shouldDeleteDraft) {
+                tx.delete(draftRef);
+            }
+        });
+        return cleanExam;
+    }
+
     async getExamById(id: string) {
         try {
             const snap = await import('firebase/firestore').then(mod => mod.getDoc(mod.doc(db, COLS.EXAMS, id)));

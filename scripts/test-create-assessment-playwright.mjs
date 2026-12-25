@@ -199,8 +199,19 @@ async function main() {
         await pageA.click('button:has-text("1. Overview & Role")');
         await pageA.fill('input[placeholder*="Senior Full-Stack"]', 'Company A 24-Question Pipeline');
         await pageA.click('button:has-text("Publish Assessment")');
-        await pageA.waitForURL('**/dashboard', { timeout: 15000 });
-        console.log('  ✓ Edited, deleted, and published assessment (24 questions)');
+        try {
+            await pageA.waitForURL('**/assessments/*', { timeout: 15000 });
+        } catch (e) {
+            console.log('DEBUG URL:', pageA.url());
+            console.log('DEBUG PAGE TEXT:', (await pageA.locator('body').innerText()).slice(0, 800));
+            throw e;
+        }
+        await pageA.waitForSelector('text=Assessment Published Successfully', { timeout: 10000 });
+        await pageA.waitForSelector('text=Company A 24-Question Pipeline');
+        await pageA.reload({ waitUntil: 'domcontentloaded' });
+        await pageA.waitForSelector('text=Company A 24-Question Pipeline', { timeout: 10000 });
+        await pageA.screenshot({ path: path.join(SCREENSHOT_DIR, 'published-assessment-details.png') });
+        console.log('  ✓ Edited, deleted, published to /assessments/:id, and verified persistence on reload');
 
         // --- TEST 2: Cross-Organization Isolation (Company B cannot see Company A's draft) ---
         const ctxB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -215,7 +226,7 @@ async function main() {
         assert.match(await pageB.locator('div.space-y-4 > div.rounded-2xl.border').nth(0).innerText(), /0 Questions/);
         console.log('  ✓ Cross-organization isolation verified: Company B sees 0 questions from Company A');
 
-        // --- TEST 3: Super Admin Internal Workspace ---
+        // --- TEST 3: Super Admin Internal Workspace (3 rounds mixed: AI + Manual Coding -> Publish) ---
         const ctxSA = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const pageSA = await ctxSA.newPage();
         await pageSA.goto(`${BASE_URL}/login`, { waitUntil: 'domcontentloaded' });
@@ -226,15 +237,26 @@ async function main() {
         await pageSA.goto(`${BASE_URL}/create-assessment`, { waitUntil: 'domcontentloaded' });
         await pageSA.waitForSelector('button:has-text("Standard Coding Mode")');
         await generateAndAddAIQuestions(pageSA, 0, 5);
-        await pageSA.click('button:has-text("Save Draft")');
-        await pageSA.waitForSelector('text=Draft saved to cloud', { timeout: 10000 });
-        const saDraftSnap = await adminDb.collection('exams')
-            .where('organizationId', '==', 'heal_bharat')
-            .where('status', '==', 'DRAFT')
-            .get();
-        assert.ok(saDraftSnap.size >= 1);
-        assert.equal(saDraftSnap.docs[0].data().rounds[0].questions.length, 5);
-        console.log('  ✓ Super Admin Internal Workspace AI generation & Firestore draft verified');
+        await generateAndAddAIQuestions(pageSA, 1, 5);
+        await addManualCodingQuestion(pageSA, 2, 'Super Admin Coding Challenge');
+        await pageSA.click('button:has-text("1. Overview & Role")');
+        await pageSA.fill('input[placeholder*="Senior Full-Stack"]', 'Heal Bharat Super Admin Mixed Pipeline');
+
+        // Verify Enterprise Mode blocks publish cleanly with inline error while preserving draft
+        await pageSA.click('button:has-text("Enterprise Coding Mode")');
+        await pageSA.click('button:has-text("Publish Assessment")');
+        await pageSA.waitForSelector('text=Enterprise Coding Mode requires a verified external Linux compiler sandbox', { timeout: 10000 });
+
+        // Switch back to Standard Mode and Publish
+        await pageSA.click('button:has-text("Standard Coding Mode")');
+        await pageSA.click('button:has-text("Publish Assessment")');
+        await pageSA.waitForURL('**/assessments/*', { timeout: 15000 });
+        await pageSA.waitForSelector('text=Heal Bharat Super Admin Mixed Pipeline', { timeout: 10000 });
+
+        // Verify Preview Candidate Experience launches /exam
+        await pageSA.click('button:has-text("Preview Candidate Experience")');
+        await pageSA.waitForURL('**/exam', { timeout: 15000 });
+        console.log('  ✓ Super Admin Internal Workspace 3-round mixed publish, Enterprise guard, and /exam preview verified');
 
         console.log('\n========================================================================');
         console.log('AI GENERATION & PERSISTENCE E2E RESULTS: ALL CHECKS PASSED');

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../services/db';
 import { auth } from '../services/firebase';
+import { apiUrl } from '../services/apiConfig';
 import { fetchVerifiedRuntimes, CODING_LANGUAGE_REGISTRY, CodingLanguageSpec } from '../services/codingRuntimeRegistry';
 import type { CodingWorkspaceProps } from '../components/CodingWorkspace';
 
@@ -277,6 +278,8 @@ export const CreateAssessment: React.FC = () => {
     const [saveError, setSaveError] = useState<string>('');
     const [previewQuestion, setPreviewQuestion] = useState<Question | null>(null);
     const hydratedOrgRef = React.useRef<string | null>(null);
+    const publishingLockRef = React.useRef<boolean>(false);
+    const publishIdempotencyKeyRef = React.useRef<string>(`pub_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
     // Modal States
     const [configRound, setConfigRound] = useState<RoundConfig | null>(null);
@@ -876,16 +879,22 @@ export const CreateAssessment: React.FC = () => {
         void persistDraftSnapshot(nextRounds, true);
     };
 
-    // Save and Publish Assessment
+    // Save and Publish Assessment (atomic, idempotent, same workflow for all Publish buttons)
     const handlePublishAssessment = async () => {
+        if (publishingLockRef.current || isSaving) return;
+        setSaveError('');
+
         if (!title.trim()) {
-            alert("Please provide an assessment title before publishing.");
+            setSaveError('Cannot publish: Assessment title is required. Please enter a title in "1. Overview & Role".');
             setActiveTab('details');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
             return;
         }
 
         if (!validation.isValid) {
-            alert(`Cannot publish assessment due to validation errors:\n\n${validation.errors.join('\n')}`);
+            setSaveError(`Cannot publish assessment due to validation errors: ${validation.errors.join(' | ')}`);
+            setActiveTab('rounds');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
             return;
         }
 
@@ -897,25 +906,40 @@ export const CreateAssessment: React.FC = () => {
                 (r.questions || []).some(q => q.type === QuestionType.CODING)
         );
         if (hasCodingRoundOrQuestion && codingMode === 'ENTERPRISE' && !codingCapabilities.sandboxEnabled) {
-            alert('Enterprise Coding Mode requires a verified external Linux compiler sandbox, which is currently offline. Switch to Standard Coding Mode to publish for manual evaluator review, or save as a draft.');
+            setSaveError('Enterprise Coding Mode requires a verified external Linux compiler sandbox, which is currently offline. Switch to Standard Coding Mode to publish for manual evaluator review, or save as a draft.');
+            setActiveTab('rounds');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
             return;
         }
 
+        publishingLockRef.current = true;
         setIsSaving(true);
         try {
             const totalDuration = activeRounds.reduce((acc, r) => acc + (r.durationMinutes || 0), 0);
             const totalQuestionsCount = activeRounds.reduce((acc, r) => acc + (r.questions?.length || 0), 0);
+            const totalMarksCount = activeRounds.reduce(
+                (acc, r) => acc + ((r.questions || []).reduce((qs, q) => qs + (Number(q.points) || 0), 0) || r.totalMarks || 0),
+                0
+            );
+            const normalizedRounds = activeRounds.map(r => ({
+                ...r,
+                totalMarks: (r.questions || []).reduce((qs, q) => qs + (Number(q.points) || 0), 0) || r.totalMarks || 0
+            }));
+
+            const targetExamId = (draftExamId && !draftExamId.startsWith('exam_draft_'))
+                ? draftExamId
+                : `exam_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
             const newExam: Exam = {
-                id: draftExamId && !draftExamId.startsWith('exam_draft_') ? draftExamId : `exam-${Date.now()}`,
+                id: targetExamId,
                 title: title.trim(),
-                description: description.trim() || `${activeRounds.length}-Round Comprehensive Assessment`,
-                type: 'Mixed',
+                description: description.trim() || `${normalizedRounds.length}-Round Comprehensive Assessment`,
+                type: hasCodingRoundOrQuestion ? 'Coding' : 'Mixed',
                 difficulty: 'Medium',
                 durationMinutes: totalDuration,
                 questionCount: totalQuestionsCount,
                 status: 'PUBLISHED',
-                rounds: activeRounds,
+                rounds: normalizedRounds,
                 securityLevel: securityLevel,
                 codingMode: codingMode,
                 passingScore: passingCutoff,
@@ -925,22 +949,65 @@ export const CreateAssessment: React.FC = () => {
                 updatedAt: new Date().toISOString()
             };
 
-            await db.saveExam(newExam);
+            let publishedExam: Exam | null = null;
+            const useEmulator = (import.meta as any).env?.VITE_USE_FIREBASE_EMULATOR === 'true';
+            const idToken = !useEmulator ? await auth.currentUser?.getIdToken().catch(() => null) : null;
 
-            await db.addLog({
-                actor: user?.name || 'Administrator',
-                action: 'Assessment Published',
-                details: `Published "${newExam.title}" with ${activeRounds.length} stages and ${totalQuestionsCount} questions.`,
-                severity: 'Info',
-                organizationId: tenantOrgId
-            });
+            if (idToken) {
+                try {
+                    const resp = await fetch(apiUrl('/api/assessments/publish'), {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${idToken}`
+                        },
+                        body: JSON.stringify({
+                            examId: targetExamId,
+                            draftId: draftExamId,
+                            idempotencyKey: publishIdempotencyKeyRef.current,
+                            title: newExam.title,
+                            description: newExam.description,
+                            targetRole: newExam.targetRole,
+                            passingScore: newExam.passingScore,
+                            securityLevel: newExam.securityLevel,
+                            codingMode: newExam.codingMode,
+                            rounds: normalizedRounds,
+                            organizationId: tenantOrgId
+                        })
+                    });
+                    const payload = await resp.json().catch(() => ({}));
+                    if (resp.ok && payload.success && payload.exam) {
+                        publishedExam = payload.exam as Exam;
+                    } else if (resp.status >= 400 && resp.status < 500 && resp.status !== 404) {
+                        throw new Error(payload.error || `Publish rejected (${resp.status}).`);
+                    }
+                } catch (apiErr: any) {
+                    if (apiErr?.message && /Publish rejected|required|invalid|SANDBOX_DISABLED|Cross-tenant/i.test(apiErr.message)) {
+                        throw apiErr;
+                    }
+                    // Network/cold-start fallback to Firestore atomic transaction
+                }
+            }
+
+            if (!publishedExam) {
+                publishedExam = await db.publishExamTransaction(newExam, draftExamId);
+                await db.addLog({
+                    actor: user?.name || 'Administrator',
+                    action: 'Assessment Published',
+                    details: `Published "${publishedExam.title}" (${publishedExam.id}) with ${normalizedRounds.length} stages, ${totalQuestionsCount} questions, and ${totalMarksCount} marks.`,
+                    severity: 'Info',
+                    organizationId: tenantOrgId
+                }).catch(() => {});
+            }
 
             clearAssessmentDraft(tenantOrgId);
-            navigate('/dashboard');
+            navigate(`/assessments/${publishedExam.id}`, { state: { justPublished: true } });
         } catch (error: any) {
             console.error("Publishing error:", error);
-            alert(`Failed to publish assessment: ${error.message || 'Unknown database error'}`);
+            setSaveError(`Failed to publish assessment: ${error?.message || 'Unknown database error'}. Your draft remains preserved.`);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
         } finally {
+            publishingLockRef.current = false;
             setIsSaving(false);
         }
     };
